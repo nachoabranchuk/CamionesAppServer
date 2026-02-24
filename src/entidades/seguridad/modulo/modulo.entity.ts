@@ -10,6 +10,6 @@ export class Modulo {
   nombre: string;
 
   @OneToMany(() => Formulario, formulario => formulario.modulo)
-  formulario: Formulario[];
+  formularios: Formulario[];
 
 }

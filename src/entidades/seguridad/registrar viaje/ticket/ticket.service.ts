@@ -19,20 +19,20 @@ export class TicketsService {
   }
 
   findOne(id: number): Promise<Ticket | null> {
-    return this.ticketRepository.findOneBy({ idticket: id});
+    return this.ticketRepository.findOneBy({ idTicket: id });
   }
 
   async generar(id: number): Promise<Ticket | null> {
   const viajeExistente = await this.viajesRepository.findOne({
     where: { id },
-    relations: ['detalleviaje', 'detalleviaje.producto'],
+    relations: ['detalleViaje', 'detalleViaje.producto'],
   });
 
   if (!viajeExistente) {
     throw new Error(`Pedido con ID ${id} no encontrado`);
   }
 
-  const total = viajeExistente.detalleviaje.producto.precio * viajeExistente.detalleviaje.cantidadtoneladas;
+  const total = viajeExistente.detalleViaje.producto.precio * viajeExistente.detalleViaje.cantidadToneladas;
   const ticket = this.ticketRepository.create({ total });
   const ticketCreado = await this.ticketRepository.save(ticket);
 

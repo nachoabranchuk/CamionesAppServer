@@ -46,7 +46,7 @@ export class ViajeService {
 
   const viaje = new Viaje();
   viaje.user = camionero;
-  viaje.detalleviaje = detalleCreado;
+  viaje.detalleViaje = detalleCreado;
   this.viajeRepository.create(viaje);
   await this.viajeRepository.save(viaje);
 

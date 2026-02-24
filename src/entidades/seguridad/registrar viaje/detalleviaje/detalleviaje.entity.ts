@@ -8,13 +8,13 @@ export class Detalleviaje {
   id: number;
 
   @Column()
-  cantidadtoneladas: number;
+  cantidadToneladas: number;
 
   @Column()
-  destino: string; 
+  destino: string;
 
   @Column()
-  distanciakm: number;
+  distanciaKm: number;
 
   @Column({ type: 'datetime'})
   fecha: Date;

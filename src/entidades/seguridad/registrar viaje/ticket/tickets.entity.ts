@@ -3,7 +3,7 @@ import { PrimaryGeneratedColumn, Entity, Column } from "typeorm";
 @Entity()
 export class Ticket {
   @PrimaryGeneratedColumn()
-  idticket: number;
+  idTicket: number;
 
   @Column()
   total: number;

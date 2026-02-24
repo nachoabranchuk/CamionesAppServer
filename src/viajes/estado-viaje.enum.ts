@@ -1,0 +1,6 @@
+export enum EstadoViaje {
+  PENDIENTE = 'PENDIENTE',
+  EN_CURSO = 'EN_CURSO',
+  FINALIZADO = 'FINALIZADO',
+  CANCELADO = 'CANCELADO',
+}

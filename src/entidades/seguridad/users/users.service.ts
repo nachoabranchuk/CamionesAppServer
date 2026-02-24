@@ -1,25 +1,199 @@
-import { Injectable } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  UnauthorizedException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, In } from 'typeorm';
+import * as crypto from 'crypto';
+import * as bcrypt from 'bcrypt';
 import { User } from './users.entity';
+import { Grupo } from '../grupos/grupos.entity';
+import type {
+  CreateUserDto,
+  UpdateUserDto,
+  UserResponseDto,
+} from './users.dto';
 
+const NOMBRE_GRUPO_ADMIN = 'admin';
+
+function isAdminGroup(grupo: Grupo): boolean {
+  return grupo.nombre?.trim().toLowerCase() === NOMBRE_GRUPO_ADMIN;
+}
+
+function userHasAdminGroup(user: User): boolean {
+  return user.grupos?.some((g) => isAdminGroup(g)) ?? false;
+}
 
 @Injectable()
 export class UsersService {
   constructor(
     @InjectRepository(User)
     private usersRepository: Repository<User>,
+    @InjectRepository(Grupo)
+    private grupoRepository: Repository<Grupo>,
   ) {}
 
-  findAll(): Promise<User[]> {
-    return this.usersRepository.find();
+  private toDto(user: User): UserResponseDto {
+    return {
+      id: user.id,
+      nombre: user.nombre,
+      apellido: user.apellido,
+      correo: user.correo,
+      telefono: user.telefono,
+      estaActivo: user.estaActivo,
+      grupos: user.grupos?.map((g) => ({
+        id: g.id,
+        nombre: g.nombre,
+        estado: g.estaActivo,
+      })),
+    };
   }
 
-  findOne(id: number): Promise<User | null> {
-    return this.usersRepository.findOneBy({ id });
+  async findAll(): Promise<UserResponseDto[]> {
+    const users = await this.usersRepository.find({
+      relations: ['grupos'],
+    });
+    return users.map((u) => this.toDto(u));
+  }
+
+  async findOne(id: number): Promise<UserResponseDto> {
+    const user = await this.usersRepository.findOne({
+      where: { id },
+      relations: ['grupos'],
+    });
+    if (!user) throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
+    return this.toDto(user);
+  }
+
+  findByEmail(correo: string): Promise<User | null> {
+    return this.usersRepository.findOneBy({ correo });
+  }
+
+  async create(dto: CreateUserDto): Promise<UserResponseDto> {
+    const existing = await this.usersRepository.findOne({
+      where: { correo: dto.correo },
+    });
+    if (existing) throw new BadRequestException('El correo ya está registrado');
+    const hashed = await bcrypt.hash(dto.contrasena, 10);
+    const user = this.usersRepository.create({
+      nombre: dto.nombre,
+      apellido: dto.apellido,
+      correo: dto.correo,
+      contraseña: hashed,
+      telefono: dto.telefono,
+      estaActivo: dto.estaActivo ?? true,
+    });
+    const saved = await this.usersRepository.save(user);
+    if (dto.gruposIds?.length) {
+      const grupos = await this.grupoRepository.findBy({
+        id: In(dto.gruposIds),
+      });
+      const gruposSinAdmin = grupos.filter((g) => !isAdminGroup(g));
+      saved.grupos = gruposSinAdmin;
+      await this.usersRepository.save(saved);
+    }
+    return this.findOne(saved.id);
+  }
+
+  async update(id: number, dto: UpdateUserDto): Promise<UserResponseDto> {
+    const user = await this.usersRepository.findOne({
+      where: { id },
+      relations: ['grupos'],
+    });
+    if (!user) throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
+    user.nombre = dto.nombre;
+    user.apellido = dto.apellido;
+    user.correo = dto.correo;
+    user.telefono = dto.telefono;
+    if (dto.estaActivo !== undefined) user.estaActivo = dto.estaActivo;
+    if (dto.gruposIds !== undefined) {
+      const grupos = await this.grupoRepository.findBy({
+        id: In(dto.gruposIds),
+      });
+      const gruposFiltrados = grupos.filter((g) => !isAdminGroup(g));
+      const tieneAdmin = userHasAdminGroup(user);
+      if (tieneAdmin) {
+        const adminGrupo = user.grupos?.find((g) => isAdminGroup(g));
+        user.grupos = adminGrupo
+          ? [...gruposFiltrados, adminGrupo]
+          : gruposFiltrados;
+      } else {
+        user.grupos = gruposFiltrados;
+      }
+    }
+    await this.usersRepository.save(user);
+    return this.findOne(id);
   }
 
   async remove(id: number): Promise<void> {
+    const user = await this.usersRepository.findOne({
+      where: { id },
+      relations: ['grupos'],
+    });
+    if (!user) throw new NotFoundException(`Usuario con ID ${id} no encontrado`);
+    if (userHasAdminGroup(user)) {
+      throw new ForbiddenException(
+        'No se puede eliminar al usuario que pertenece al grupo Admin.',
+      );
+    }
     await this.usersRepository.delete(id);
+  }
+
+  async requestPasswordReset(correo: string): Promise<{ token: string; message: string }> {
+    const user = await this.findByEmail(correo);
+    if (!user) {
+      return {
+        token: '',
+        message: 'Si el correo existe, recibirás instrucciones para restablecer la contraseña.',
+      };
+    }
+
+    const token = crypto.randomBytes(32).toString('hex');
+    const expires = new Date();
+    expires.setHours(expires.getHours() + 1);
+
+    user.resetPasswordToken = token;
+    user.resetPasswordExpires = expires;
+    await this.usersRepository.save(user);
+
+    return {
+      token,
+      message: 'Si el correo existe, recibirás instrucciones para restablecer la contraseña.',
+    };
+  }
+
+  async changePassword(
+    userId: number,
+    currentPassword: string,
+    newPassword: string,
+  ): Promise<void> {
+    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    if (!user) throw new NotFoundException('Usuario no encontrado');
+    const valid = await bcrypt.compare(currentPassword, user.contraseña);
+    if (!valid) throw new UnauthorizedException('Contraseña actual incorrecta');
+    user.contraseña = await bcrypt.hash(newPassword, 10);
+    await this.usersRepository.save(user);
+  }
+
+  async resetPassword(token: string, nuevaContraseña: string): Promise<void> {
+    const user = await this.usersRepository.findOne({
+      where: { resetPasswordToken: token },
+    });
+
+    if (!user) {
+      throw new NotFoundException('Token de reseteo inválido o expirado.');
+    }
+
+    if (!user.resetPasswordExpires || user.resetPasswordExpires < new Date()) {
+      throw new BadRequestException('El token de reseteo ha expirado.');
+    }
+
+    user.contraseña = await bcrypt.hash(nuevaContraseña, 10);
+    user.resetPasswordToken = null;
+    user.resetPasswordExpires = null;
+    await this.usersRepository.save(user);
   }
 }

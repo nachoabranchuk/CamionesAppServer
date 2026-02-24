@@ -1,20 +1,29 @@
 import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
-import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from './entidades/seguridad/users/users.entity';
 import { Acciones } from './entidades/seguridad/acciones/acciones.entity';
 import { Formulario } from './entidades/seguridad/formulario/formulario.entity';
 import { Modulo } from './entidades/seguridad/modulo/modulo.entity';
 import { Grupo } from './entidades/seguridad/grupos/grupos.entity';
-import { Camion } from './entidades/seguridad/registrar viaje/camion/camion.entity';
-import { Detalleviaje } from './entidades/seguridad/registrar viaje/detalleviaje/detalleviaje.entity';
-import { Producto } from './entidades/seguridad/registrar viaje/producto/producto.entity';
-import { Viaje } from './entidades/seguridad/registrar viaje/viaje/viaje.entity';
-import { ViajeModule } from './entidades/seguridad/registrar viaje/viaje/viaje.module';
-import { Ticket } from './entidades/seguridad/registrar viaje/ticket/tickets.entity';
-import { TicketModule } from './entidades/seguridad/registrar viaje/ticket/ticket.module';
-import { ProductoModule } from './entidades/seguridad/registrar viaje/producto/producto.module';
+import { Marca } from './marcas/marca.entity';
+import { TipoCarga } from './tipos-carga/tipo-carga.entity';
+import { Chofer } from './choferes/chofer.entity';
+import { Camion } from './camiones/camion.entity';
+import { Viaje } from './viajes/viaje.entity';
+import { UsersModule } from './entidades/seguridad/users/users.module';
+import { ModuloModule } from './entidades/seguridad/modulo/modulo.module';
+import { FormularioModule } from './entidades/seguridad/formulario/formulario.module';
+import { AccionesModule } from './entidades/seguridad/acciones/acciones.module';
+import { GruposModule } from './entidades/seguridad/grupos/grupos.module';
+import { AuthModule } from './auth/auth.module';
+import { MarcasModule } from './marcas/marcas.module';
+import { TiposCargaModule } from './tipos-carga/tipos-carga.module';
+import { ChoferesModule } from './choferes/choferes.module';
+import { CamionesModule } from './camiones/camiones.module';
+import { ViajesModule } from './viajes/viajes.module';
+import { ReportesModule } from './reportes/reportes.module';
 
 @Module({
   imports: [
@@ -23,15 +32,35 @@ import { ProductoModule } from './entidades/seguridad/registrar viaje/producto/p
       host: 'localhost',
       port: 3306,
       username: 'root',
-      password: 'root',
+      password: 'password',
       database: 'camiones_app',
-      entities: [User, Acciones, Formulario, Modulo, Grupo, Camion, Detalleviaje, Producto, Viaje, Ticket],
-      synchronize: true,
-      logging: true
+      entities: [
+        User,
+        Acciones,
+        Formulario,
+        Modulo,
+        Grupo,
+        Marca,
+        TipoCarga,
+        Chofer,
+        Camion,
+        Viaje,
+      ],
+      synchronize: false,
+      logging: true,
     }),
-    ViajeModule,
-    TicketModule,
-    ProductoModule
+    UsersModule,
+    ModuloModule,
+    FormularioModule,
+    AccionesModule,
+    GruposModule,
+    AuthModule,
+    MarcasModule,
+    TiposCargaModule,
+    ChoferesModule,
+    CamionesModule,
+    ViajesModule,
+    ReportesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

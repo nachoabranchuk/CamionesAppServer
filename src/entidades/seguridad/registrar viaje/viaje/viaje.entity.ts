@@ -9,16 +9,16 @@ export class Viaje {
   id: number;
 
   @OneToOne(() => Detalleviaje, (detalle) => detalle.id, {
-    cascade: true
+    cascade: true,
   })
-  @JoinColumn({ name: "detalleViajeId" })
-  detalleviaje: Detalleviaje;
+  @JoinColumn({ name: 'detalleViajeId' })
+  detalleViaje: Detalleviaje;
 
-  @OneToOne(() => User, user => user.id)
+  @OneToOne(() => User, (user) => user.id)
   @JoinColumn()
   user: User;
 
-  @OneToOne(() => Ticket, (ticket) => ticket.idticket)
-  @JoinColumn({ name: "ticketId"})
+  @OneToOne(() => Ticket, (ticket) => ticket.idTicket)
+  @JoinColumn({ name: 'ticketId' })
   ticket: Ticket;
 }

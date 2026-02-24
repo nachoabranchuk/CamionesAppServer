@@ -1,9 +1,10 @@
-import { Entity, PrimaryGeneratedColumn, Column, OneToOne, JoinColumn} from 'typeorm';
-import { User } from '../../users/users.entity';
+import { Entity, PrimaryGeneratedColumn, Column } from 'typeorm';
 
-
-
-@Entity()
+/**
+ * @deprecated Usar entidad en src/camiones/camion.entity.ts (nuevo módulo de camiones).
+ * Esta entidad se mantiene solo por compatibilidad con código legacy.
+ */
+@Entity('camion_legacy')
 export class Camion {
   @PrimaryGeneratedColumn()
   id: number;
@@ -12,16 +13,11 @@ export class Camion {
   patente: string;
 
   @Column()
-  marca: string; 
+  marca: string;
 
   @Column()
   modelo: string;
 
   @Column()
   anio: number;
-
-  @OneToOne(()=> User, camionero=> camionero.camion)
-  @JoinColumn()
-  camionero: User;
-
 }

@@ -1,6 +1,5 @@
 import { Grupo } from 'src/entidades/seguridad/grupos/grupos.entity';
-import { Entity, Column, PrimaryGeneratedColumn, ManyToMany, ManyToOne, JoinColumn, JoinTable, OneToOne } from 'typeorm';
-import { Camion } from '../registrar viaje/camion/camion.entity';
+import { Entity, Column, PrimaryGeneratedColumn, ManyToMany, JoinTable } from 'typeorm';
 
 @Entity()
 export class User {
@@ -8,30 +7,32 @@ export class User {
   id: number;
 
   @Column()
-  Nombre: string;
+  nombre: string;
 
   @Column()
-  Apellido: string;
+  apellido: string;
 
   @Column()
-  Correo: string;
+  correo: string;
 
   @Column()
-  Contraseña: string;
+  contraseña: string;
 
   @Column()
-  Telefono: string;
-
+  telefono: string;
 
   @Column({ default: true })
-  EstaActivo: boolean;
+  estaActivo: boolean;
 
-  @OneToOne(() => Camion, (camion) => camion.camionero)
-  camion: Camion;
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  resetPasswordToken: string | null;
+
+  @Column({ type: 'datetime', nullable: true })
+  resetPasswordExpires: Date | null;
 
   @ManyToMany(() => Grupo, grupo => grupo.usuarios)
   @JoinTable({
-    name: 'usuario_grupo',         // Nombre de la tabla intermedia
+    name: 'usuario_grupo',
     joinColumn: {
       name: 'usuario_id',
       referencedColumnName: 'id',
@@ -42,4 +43,22 @@ export class User {
     },
   })
   grupos: Grupo[];
+
+  tieneAccion(nombreAccion: string): boolean {
+    if (!this.grupos?.length) return false;
+    const isAdmin = this.grupos.some(
+      (g) => g.nombre?.trim().toLowerCase() === 'admin',
+    );
+    if (isAdmin) return true;
+    return this.grupos.some((grupo) => grupo.tieneAccion(nombreAccion));
+  }
+
+  obtenerAcciones(): string[] {
+    if (!this.grupos?.length) return [];
+    const acciones = new Set<string>();
+    this.grupos.forEach((grupo) => {
+      grupo.obtenerAcciones().forEach((a) => acciones.add(a));
+    });
+    return Array.from(acciones);
+  }
 }
