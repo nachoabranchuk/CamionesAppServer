@@ -1,8 +1,20 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { Repository, Between } from 'typeorm';
 import { Viaje } from '../viajes/viaje.entity';
 import { EstadoViaje } from '../viajes/estado-viaje.enum';
+import type { ReportesFiltersDto } from './dto/reportes-filters.dto';
+
+function defaultDateRange(): { fechaDesde: string; fechaHasta: string } {
+  const now = new Date();
+  const hasta = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const desde = new Date(hasta);
+  desde.setMonth(desde.getMonth() - 6);
+  return {
+    fechaDesde: desde.toISOString().slice(0, 10),
+    fechaHasta: hasta.toISOString().slice(0, 10),
+  };
+}
 
 @Injectable()
 export class ReportesService {
@@ -33,5 +45,173 @@ export class ReportesService {
       viajesPendientes: pendientes,
       viajesCancelados: cancelados,
     };
+  }
+
+  private applyFilters(
+    qb: ReturnType<Repository<Viaje>['createQueryBuilder']>,
+    filters: ReportesFiltersDto,
+  ) {
+    const { fechaDesde, fechaHasta, choferId, estado, tipoCargaId } = filters;
+    const def = defaultDateRange();
+    const desde = fechaDesde ?? def.fechaDesde;
+    const hasta = fechaHasta ?? def.fechaHasta;
+
+    qb.andWhere('v.fecha >= :fechaDesde', { fechaDesde: desde });
+    qb.andWhere('v.fecha <= :fechaHasta', { fechaHasta: hasta });
+    if (choferId) qb.andWhere('v.choferId = :choferId', { choferId });
+    if (estado) qb.andWhere('v.estado = :estado', { estado });
+    if (tipoCargaId) qb.andWhere('v.tipoCargaId = :tipoCargaId', { tipoCargaId });
+  }
+
+  async getKpis(filters: ReportesFiltersDto) {
+    const def = defaultDateRange();
+    const desde = filters.fechaDesde ?? def.fechaDesde;
+    const hasta = filters.fechaHasta ?? def.fechaHasta;
+
+    const qb = this.viajeRepo
+      .createQueryBuilder('v')
+      .where('v.fecha >= :fechaDesde', { fechaDesde: desde })
+      .andWhere('v.fecha <= :fechaHasta', { fechaHasta: hasta });
+    if (filters.choferId) qb.andWhere('v.choferId = :choferId', { choferId: filters.choferId });
+    if (filters.estado) qb.andWhere('v.estado = :estado', { estado: filters.estado });
+    if (filters.tipoCargaId) qb.andWhere('v.tipoCargaId = :tipoCargaId', { tipoCargaId: filters.tipoCargaId });
+
+    const [countResult, sumResult] = await Promise.all([
+      qb.clone().select('COUNT(v.id)', 'total').getRawOne<{ total: string }>(),
+      qb
+        .clone()
+        .andWhere('v.estado = :estadoFin', { estadoFin: EstadoViaje.FINALIZADO })
+        .select(
+          'COALESCE(SUM(v.valorTotal), 0)',
+          'totalFacturado',
+        )
+        .addSelect('COALESCE(SUM(v.kilometrosEstimados), 0)', 'kilometrosTotales')
+        .addSelect('COALESCE(SUM(COALESCE(v.pesoFinal, v.pesoEstimado)), 0)', 'pesoTotal')
+        .getRawOne<{ totalFacturado: string; kilometrosTotales: string; pesoTotal: string }>(),
+    ]);
+
+    const totalViajes = Number(countResult?.total ?? 0);
+    const totalFacturado = Number(sumResult?.totalFacturado ?? 0);
+    const kilometrosTotales = Number(sumResult?.kilometrosTotales ?? 0);
+    const pesoTotal = Number(sumResult?.pesoTotal ?? 0);
+    const promedioPorViaje = totalViajes > 0 ? totalFacturado / totalViajes : 0;
+
+    return {
+      totalFacturado,
+      totalViajes,
+      promedioPorViaje: Math.round(promedioPorViaje * 100) / 100,
+      kilometrosTotales,
+      pesoTotal,
+    };
+  }
+
+  async getFacturacionMensual(filters: ReportesFiltersDto) {
+    const def = defaultDateRange();
+    const desde = filters.fechaDesde ?? def.fechaDesde;
+    const hasta = filters.fechaHasta ?? def.fechaHasta;
+
+    const qb = this.viajeRepo
+      .createQueryBuilder('v')
+      .select("DATE_FORMAT(v.fecha, '%Y-%m')", 'mes')
+      .addSelect('COALESCE(SUM(v.valorTotal), 0)', 'total')
+      .where('v.estado = :estado', { estado: EstadoViaje.FINALIZADO })
+      .andWhere('v.fecha >= :fechaDesde', { fechaDesde: desde })
+      .andWhere('v.fecha <= :fechaHasta', { fechaHasta: hasta })
+      .groupBy("DATE_FORMAT(v.fecha, '%Y-%m')")
+      .orderBy('mes', 'ASC');
+
+    if (filters.choferId) qb.andWhere('v.choferId = :choferId', { choferId: filters.choferId });
+    if (filters.tipoCargaId) qb.andWhere('v.tipoCargaId = :tipoCargaId', { tipoCargaId: filters.tipoCargaId });
+
+    const rows = await qb.getRawMany<{ mes: string; total: string }>();
+    return rows.map((r) => ({ mes: r.mes, total: Number(r.total) }));
+  }
+
+  async getViajesPorEstado(filters: ReportesFiltersDto) {
+    const qb = this.viajeRepo
+      .createQueryBuilder('v')
+      .select('v.estado', 'estado')
+      .addSelect('COUNT(v.id)', 'cantidad');
+    this.applyFilters(qb, filters);
+    qb.groupBy('v.estado');
+
+    const rows = await qb.getRawMany<{ estado: string; cantidad: string }>();
+    const estados = Object.values(EstadoViaje);
+    return estados.map((e) => ({
+      estado: e,
+      cantidad: Number(rows.find((r) => r.estado === e)?.cantidad ?? 0),
+    }));
+  }
+
+  async getFacturacionPorChofer(filters: ReportesFiltersDto) {
+    const def = defaultDateRange();
+    const desde = filters.fechaDesde ?? def.fechaDesde;
+    const hasta = filters.fechaHasta ?? def.fechaHasta;
+
+    const qb = this.viajeRepo
+      .createQueryBuilder('v')
+      .innerJoin('v.chofer', 'c')
+      .select("CONCAT(c.nombre, ' ', c.apellido)", 'chofer')
+      .addSelect('COALESCE(SUM(v.valorTotal), 0)', 'total')
+      .where('v.estado = :estado', { estado: EstadoViaje.FINALIZADO })
+      .andWhere('v.fecha >= :fechaDesde', { fechaDesde: desde })
+      .andWhere('v.fecha <= :fechaHasta', { fechaHasta: hasta })
+      .groupBy('v.choferId')
+      .addGroupBy('c.nombre')
+      .addGroupBy('c.apellido')
+      .orderBy('total', 'DESC');
+
+    if (filters.choferId) qb.andWhere('v.choferId = :choferId', { choferId: filters.choferId });
+    if (filters.tipoCargaId) qb.andWhere('v.tipoCargaId = :tipoCargaId', { tipoCargaId: filters.tipoCargaId });
+
+    const rows = await qb.getRawMany<{ chofer: string; total: string }>();
+    return rows.map((r) => ({ chofer: r.chofer, total: Number(r.total) }));
+  }
+
+  async getViajesPorTipoCarga(filters: ReportesFiltersDto) {
+    const def = defaultDateRange();
+    const desde = filters.fechaDesde ?? def.fechaDesde;
+    const hasta = filters.fechaHasta ?? def.fechaHasta;
+
+    const qb = this.viajeRepo
+      .createQueryBuilder('v')
+      .innerJoin('v.tipoCarga', 't')
+      .select('t.nombre', 'tipoCarga')
+      .addSelect('COUNT(v.id)', 'cantidad')
+      .where('v.fecha >= :fechaDesde', { fechaDesde: desde })
+      .andWhere('v.fecha <= :fechaHasta', { fechaHasta: hasta })
+      .groupBy('v.tipoCargaId')
+      .addGroupBy('t.nombre')
+      .orderBy('cantidad', 'DESC');
+
+    if (filters.choferId) qb.andWhere('v.choferId = :choferId', { choferId: filters.choferId });
+    if (filters.estado) qb.andWhere('v.estado = :estado', { estado: filters.estado });
+    if (filters.tipoCargaId) qb.andWhere('v.tipoCargaId = :tipoCargaId', { tipoCargaId: filters.tipoCargaId });
+
+    const rows = await qb.getRawMany<{ tipoCarga: string; cantidad: string }>();
+    return rows.map((r) => ({ tipoCarga: r.tipoCarga, cantidad: Number(r.cantidad) }));
+  }
+
+  async getRendimientoKm(filters: ReportesFiltersDto) {
+    const def = defaultDateRange();
+    const desde = filters.fechaDesde ?? def.fechaDesde;
+    const hasta = filters.fechaHasta ?? def.fechaHasta;
+
+    const qb = this.viajeRepo
+      .createQueryBuilder('v')
+      .select('COALESCE(SUM(v.valorTotal), 0)', 'sumValor')
+      .addSelect('COALESCE(SUM(v.kilometrosEstimados), 0)', 'sumKm')
+      .where('v.estado = :estado', { estado: EstadoViaje.FINALIZADO })
+      .andWhere('v.fecha >= :fechaDesde', { fechaDesde: desde })
+      .andWhere('v.fecha <= :fechaHasta', { fechaHasta: hasta });
+
+    if (filters.choferId) qb.andWhere('v.choferId = :choferId', { choferId: filters.choferId });
+    if (filters.tipoCargaId) qb.andWhere('v.tipoCargaId = :tipoCargaId', { tipoCargaId: filters.tipoCargaId });
+
+    const r = await qb.getRawOne<{ sumValor: string; sumKm: string }>();
+    const sumValor = Number(r?.sumValor ?? 0);
+    const sumKm = Number(r?.sumKm ?? 0);
+    const valorPorKm = sumKm > 0 ? sumValor / sumKm : 0;
+    return { valorPorKm: Math.round(valorPorKm * 100) / 100 };
   }
 }
