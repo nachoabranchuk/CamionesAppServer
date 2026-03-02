@@ -99,7 +99,8 @@ CREATE TABLE `usuario_grupo` (
 
 INSERT INTO `modulo` (`id`, `nombre`) VALUES
 (1, 'Seguridad'),
-(2, 'Operaciones');
+(2, 'Operaciones'),
+(3, 'Reportes');
 
 -- Formularios: Seguridad 1-5, Operaciones 6-10
 INSERT INTO `formulario` (`id`, `nombre`, `modulo_id`) VALUES
@@ -112,7 +113,8 @@ INSERT INTO `formulario` (`id`, `nombre`, `modulo_id`) VALUES
 (7, 'Gestionar Choferes', 2),
 (8, 'Gestionar Camiones', 2),
 (9, 'Gestionar Marcas', 2),
-(10, 'Gestionar Tipos de Carga', 2);
+(10, 'Gestionar Tipos de Carga', 2),
+(11, 'Ver Reportes', 3);
 
 -- Acciones: Seguridad 1-17, Operaciones 18+
 -- Viajes: Ver Viajes, Registrar Viaje, Editar Viaje, Finalizar Viaje, Eliminar Viaje
@@ -155,7 +157,8 @@ INSERT INTO `accion` (`id`, `nombre`) VALUES
 (35, 'Ver Tipos de Carga'),
 (36, 'Crear Tipo de Carga'),
 (37, 'Editar Tipo de Carga'),
-(38, 'Eliminar Tipo de Carga');
+(38, 'Eliminar Tipo de Carga'),
+(39, 'Ver Reportes');
 
 -- Enlazar accion_formulario
 -- Seguridad (igual que antes)
@@ -170,7 +173,9 @@ INSERT INTO `accion_formulario` (`accion_id`, `formulario_id`) VALUES
 (23, 7), (24, 7), (25, 7), (26, 7),
 (27, 8), (28, 8), (29, 8), (30, 8),
 (31, 9), (32, 9), (33, 9), (34, 9),
-(35, 10), (36, 10), (37, 10), (38, 10);
+(35, 10), (36, 10), (37, 10), (38, 10),
+-- Reportes: Ver Reportes (form 11)
+(39, 11);
 
 -- Grupos
 INSERT INTO `grupo` (`id`, `nombre`, `estaActivo`) VALUES
@@ -182,7 +187,8 @@ INSERT INTO `grupo` (`id`, `nombre`, `estaActivo`) VALUES
 INSERT INTO `grupo_formulario` (`grupo_id`, `formulario_id`) VALUES
 (2, 1), (2, 2),
 (3, 1), (3, 2), (3, 3), (3, 4), (3, 5),
-(3, 6), (3, 7), (3, 8), (3, 9), (3, 10);
+(3, 6), (3, 7), (3, 8), (3, 9), (3, 10),
+(3, 11);
 
 -- =============================================================================
 -- TABLA USER

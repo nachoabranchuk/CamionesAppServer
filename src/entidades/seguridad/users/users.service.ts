@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, In } from 'typeorm';
+import { MailerService } from '@nestjs-modules/mailer';
 import * as crypto from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { User } from './users.entity';
@@ -34,6 +35,7 @@ export class UsersService {
     private usersRepository: Repository<User>,
     @InjectRepository(Grupo)
     private grupoRepository: Repository<Grupo>,
+    private mailerService: MailerService,
   ) {}
 
   private toDto(user: User): UserResponseDto {
@@ -142,7 +144,9 @@ export class UsersService {
     await this.usersRepository.delete(id);
   }
 
-  async requestPasswordReset(correo: string): Promise<{ token: string; message: string }> {
+  async requestPasswordReset(
+    correo: string,
+  ): Promise<{ token: string; message: string }> {
     const user = await this.findByEmail(correo);
     if (!user) {
       return {
@@ -159,9 +163,25 @@ export class UsersService {
     user.resetPasswordExpires = expires;
     await this.usersRepository.save(user);
 
+    const frontendUrl =
+      process.env.FRONTEND_URL?.replace(/\/+$/, '') ||
+      'http://localhost:5173';
+    const resetLink = `${frontendUrl}/reset-password?token=${token}`;
+
+    await this.mailerService.sendMail({
+      to: user.correo,
+      subject: 'Instrucciones para restablecer tu contraseña',
+      text: `Has solicitado restablecer tu contraseña en Camiones System.\n\nSigue este enlace para continuar:\n${resetLink}\n\nSi no solicitaste este cambio, puedes ignorar este correo.`,
+      html: `<p>Has solicitado restablecer tu contraseña en <strong>Camiones System</strong>.</p>
+<p>Sigue este enlace para continuar (vigente por 1 hora):</p>
+<p><a href="${resetLink}" target="_blank" rel="noopener noreferrer">${resetLink}</a></p>
+<p>Si no solicitaste este cambio, puedes ignorar este correo.</p>`,
+    });
+
     return {
       token,
-      message: 'Si el correo existe, recibirás instrucciones para restablecer la contraseña.',
+      message:
+        'Si el correo existe, recibirás instrucciones para restablecer la contraseña.',
     };
   }
 

@@ -21,6 +21,41 @@ export class AccionesController {
     return this.accionesService.findAll();
   }
 
+  @Get('predefinidas/listado')
+  async getPredefinedActions(): Promise<Array<{ key: string; label: string }>> {
+    return this.accionesService.getPredefinedActions();
+  }
+
+  @Get('predefinidas/con-grupos')
+  async getPredefinedActionsWithGrupos(): Promise<
+    Array<{
+      key: string;
+      label: string;
+      formulario: string;
+      accionNombre: string;
+      accionId: number;
+      formularios: Array<{ id: number; nombre: string }>;
+      grupos: Array<{ id: number; nombre: string }>;
+      existsInDb: boolean;
+      dbId?: number;
+    }>
+  > {
+    return this.accionesService.getPredefinedActionsWithGrupos();
+  }
+
+  @Get('verify-match')
+  async verifyAccionesMatch(): Promise<{
+    totalInDb: number;
+    acciones: Array<{
+      id: number;
+      nombre: string;
+      formularios: string[];
+      key: string;
+    }>;
+  }> {
+    return this.accionesService.verifyAccionesMatch();
+  }
+
   @Get(':id')
   async findOne(
     @Param('id', ParseIntPipe) id: number,

@@ -1,53 +1,51 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
-import { User } from './entidades/seguridad/users/users.entity';
-import { Acciones } from './entidades/seguridad/acciones/acciones.entity';
-import { Formulario } from './entidades/seguridad/formulario/formulario.entity';
-import { Modulo } from './entidades/seguridad/modulo/modulo.entity';
-import { Grupo } from './entidades/seguridad/grupos/grupos.entity';
-import { Marca } from './marcas/marca.entity';
-import { TipoCarga } from './tipos-carga/tipo-carga.entity';
-import { Chofer } from './choferes/chofer.entity';
-import { Camion } from './camiones/camion.entity';
-import { Viaje } from './viajes/viaje.entity';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { MailerModule } from '@nestjs-modules/mailer';
+import { AccionesModule } from './entidades/seguridad/acciones/acciones.module';
 import { UsersModule } from './entidades/seguridad/users/users.module';
 import { ModuloModule } from './entidades/seguridad/modulo/modulo.module';
 import { FormularioModule } from './entidades/seguridad/formulario/formulario.module';
-import { AccionesModule } from './entidades/seguridad/acciones/acciones.module';
 import { GruposModule } from './entidades/seguridad/grupos/grupos.module';
-import { AuthModule } from './auth/auth.module';
 import { MarcasModule } from './marcas/marcas.module';
 import { TiposCargaModule } from './tipos-carga/tipos-carga.module';
 import { ChoferesModule } from './choferes/choferes.module';
 import { CamionesModule } from './camiones/camiones.module';
 import { ViajesModule } from './viajes/viajes.module';
 import { ReportesModule } from './reportes/reportes.module';
+import { AuthModule } from './auth/auth.module';
 
 @Module({
   imports: [
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
+    MailerModule.forRoot({
+      transport: {
+        host: process.env.EMAIL_HOST || 'smtp.gmail.com',
+        port: parseInt(process.env.EMAIL_PORT || '587', 10),
+        secure: process.env.EMAIL_SECURE === 'true',
+        auth: {
+          user: process.env.EMAIL_USER,
+          pass: process.env.EMAIL_PASS,
+        },
+      },
+      defaults: {
+        from:
+          process.env.EMAIL_FROM || '"CamionesApp" <noreply@camionesapp.com>',
+      },
+    }),
     TypeOrmModule.forRoot({
       type: 'mysql',
-      host: 'localhost',
-      port: 3306,
-      username: 'root',
-      password: 'password',
-      database: 'camiones_app',
-      entities: [
-        User,
-        Acciones,
-        Formulario,
-        Modulo,
-        Grupo,
-        Marca,
-        TipoCarga,
-        Chofer,
-        Camion,
-        Viaje,
-      ],
+      host: process.env.DB_HOST || 'localhost',
+      port: parseInt(process.env.DB_PORT || '3306', 10),
+      username: process.env.DB_USERNAME || 'root',
+      password: process.env.DB_PASSWORD || 'password',
+      database: process.env.DB_DATABASE || 'camiones_app',
+      entities: [__dirname + '/**/*.entity{.ts,.js}'],
+      // synchronize: false evita que TypeORM intente DROP INDEX en FKs (error ER_DROP_INDEX_FK en MySQL).
+      // Gestiona el esquema con seed.sql o migraciones.
       synchronize: false,
-      logging: true,
+      logger: 'debug',
     }),
     UsersModule,
     ModuloModule,
