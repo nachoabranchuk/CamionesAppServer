@@ -53,6 +53,16 @@ export class UsersController {
     return this.usersService.update(id, updateUserDto);
   }
 
+  @RequiereAcciones('Resetear Clave')
+  @Put(':id/resetear-clave')
+  async resetearClave(
+    @Param('id', ParseIntPipe) id: number,
+    @Body() body: { nuevaContrasena: string },
+  ): Promise<{ message: string }> {
+    await this.usersService.resetearClave(id, body?.nuevaContrasena);
+    return { message: 'Contraseña reseteada correctamente.' };
+  }
+
   @RequiereAcciones('Eliminar Usuario')
   @Delete(':id')
   async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {

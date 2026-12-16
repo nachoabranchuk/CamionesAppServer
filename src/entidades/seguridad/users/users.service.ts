@@ -2,7 +2,6 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
-  UnauthorizedException,
   ForbiddenException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -185,16 +184,47 @@ export class UsersService {
     };
   }
 
+  /** Reglas mínimas de una contraseña nueva */
+  private validarClaveNueva(clave: string | undefined): string {
+    if (typeof clave !== 'string' || clave.length < 8)
+      throw new BadRequestException(
+        'La contraseña nueva debe tener al menos 8 caracteres',
+      );
+    if (clave.length > 72)
+      throw new BadRequestException(
+        'La contraseña nueva no puede superar los 72 caracteres',
+      );
+    return clave;
+  }
+
   async changePassword(
     userId: number,
     currentPassword: string,
     newPassword: string,
   ): Promise<void> {
+    const nueva = this.validarClaveNueva(newPassword);
     const user = await this.usersRepository.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException('Usuario no encontrado');
-    const valid = await bcrypt.compare(currentPassword, user.contraseña);
-    if (!valid) throw new UnauthorizedException('Contraseña actual incorrecta');
-    user.contraseña = await bcrypt.hash(newPassword, 10);
+    const valid = await bcrypt.compare(currentPassword ?? '', user.contraseña);
+    // 400 y no 401: un 401 haría que el front intente renovar la sesión o la cierre
+    if (!valid) throw new BadRequestException('La contraseña actual es incorrecta');
+    if (await bcrypt.compare(nueva, user.contraseña))
+      throw new BadRequestException(
+        'La contraseña nueva tiene que ser distinta de la actual',
+      );
+    user.contraseña = await bcrypt.hash(nueva, 10);
+    await this.usersRepository.save(user);
+  }
+
+  /** El administrador le asigna una contraseña nueva a un usuario (Resetear Clave) */
+  async resetearClave(id: number, nuevaContrasena: string): Promise<void> {
+    const nueva = this.validarClaveNueva(nuevaContrasena);
+    const user = await this.usersRepository.findOne({ where: { id } });
+    if (!user) throw new NotFoundException('Usuario no encontrado');
+    user.contraseña = await bcrypt.hash(nueva, 10);
+    // Si tenía un link de recuperación pendiente, deja de servir
+    user.resetPasswordToken = null;
+    user.resetPasswordExpires = null;
     await this.usersRepository.save(user);
   }
 

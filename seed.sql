@@ -194,7 +194,8 @@ INSERT INTO `accion` (`id`, `nombre`) VALUES
 (52, 'Eliminar Concepto'),
 (53, 'Ver Auditoria'),
 (54, 'Realizar Resguardo'),
-(55, 'Restaurar Resguardo');
+(55, 'Restaurar Resguardo'),
+(56, 'Resetear Clave');
 
 -- Enlazar accion_formulario
 -- Seguridad (igual que antes)
@@ -219,7 +220,9 @@ INSERT INTO `accion_formulario` (`accion_id`, `formulario_id`) VALUES
 (49, 14), (50, 14), (51, 14), (52, 14),
 -- Seguridad: Auditoria (15), Resguardo y Restauracion (16)
 (53, 15),
-(54, 16), (55, 16);
+(54, 16), (55, 16),
+-- Resetear Clave dentro de Gestionar Usuarios (form 1)
+(56, 1);
 
 -- Grupos
 INSERT INTO `grupo` (`id`, `nombre`, `estaActivo`) VALUES
