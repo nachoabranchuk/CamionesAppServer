@@ -23,6 +23,8 @@ export interface ArchivoResguardo {
   archivo: string;
   tamanioBytes: number;
   fecha: Date;
+  /** Resultado de la segunda copia (OneDrive / Google Drive), si está configurada */
+  copiaExterna?: { carpeta: string; ok: boolean; error?: string } | null;
 }
 
 const TABLAS_AUDITORIA = [
@@ -33,7 +35,9 @@ const TABLAS_AUDITORIA = [
 
 /**
  * Resguardo completo de la base con mysqldump y restauración con el cliente mysql.
- * Configuración por .env: BACKUP_DIR (carpeta destino) y MYSQL_BIN_DIR (carpeta bin de MySQL).
+ * Configuración por .env: BACKUP_DIR (carpeta local), BACKUP_DIR_EXTERNO (opcional: segunda copia,
+ * por ejemplo una carpeta de OneDrive o Google Drive que se sincroniza con la nube)
+ * y MYSQL_BIN_DIR (carpeta bin de MySQL).
  * Las tablas de auditoría no se incluyen, para que restaurar no borre la trazabilidad.
  */
 @Injectable()
@@ -44,6 +48,28 @@ export class ResguardoService {
     const dir = resolve(process.env.BACKUP_DIR || './backups');
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     return dir;
+  }
+
+  /** Carpeta de la segunda copia (nube). Vacía = no se hace segunda copia */
+  private get carpetaExterna(): string | null {
+    const dir = process.env.BACKUP_DIR_EXTERNO?.trim();
+    return dir ? resolve(dir) : null;
+  }
+
+  /** Copia el resguardo a la carpeta externa. Si falla no se pierde el resguardo local. */
+  private async copiarExterno(
+    origen: string,
+    archivo: string,
+  ): Promise<ArchivoResguardo['copiaExterna']> {
+    const carpeta = this.carpetaExterna;
+    if (!carpeta) return null;
+    try {
+      await fs.mkdir(carpeta, { recursive: true });
+      await fs.copyFile(origen, join(carpeta, archivo));
+      return { carpeta, ok: true };
+    } catch (e) {
+      return { carpeta, ok: false, error: (e as Error).message };
+    }
   }
 
   private binario(nombre: 'mysqldump' | 'mysql'): string {
@@ -120,9 +146,11 @@ export class ResguardoService {
       proc.stderr.on('data', (d: Buffer) => (error += d.toString()));
       proc.on('error', (e) => mal(e));
       proc.on('close', (code) => {
-        salida.close();
-        if (code === 0) ok();
-        else mal(new Error(error || `mysqldump terminó con código ${code}`));
+        // Se espera a que el archivo termine de escribirse antes de seguir
+        salida.end(() => {
+          if (code === 0) ok();
+          else mal(new Error(error || `mysqldump terminó con código ${code}`));
+        });
       });
     });
   }
@@ -136,16 +164,21 @@ export class ResguardoService {
     try {
       await this.ejecutarDump(destino);
       const st = await fs.stat(destino);
+      const copiaExterna = await this.copiarExterno(destino, archivo);
       await this.auditoria.registrarResguardo({
         tipo: 'RESGUARDO',
         archivo,
         tamanioBytes: String(st.size),
         exitoso: true,
-        detalle: null,
+        detalle: copiaExterna
+          ? copiaExterna.ok
+            ? `Copia externa en ${copiaExterna.carpeta}`
+            : `Sin copia externa: ${copiaExterna.error}`.slice(0, 1000)
+          : null,
         usuarioId: usuario?.id ?? null,
         usuarioCorreo: usuario?.correo ?? null,
       });
-      return { archivo, tamanioBytes: st.size, fecha: st.mtime };
+      return { archivo, tamanioBytes: st.size, fecha: st.mtime, copiaExterna };
     } catch (e) {
       await fs.rm(destino, { force: true });
       const detalle = (e as Error).message.slice(0, 1000);
