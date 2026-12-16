@@ -8,6 +8,13 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- -----------------------------------------------------------------------------
 -- DROP tablas (orden: dependientes primero)
 -- -----------------------------------------------------------------------------
+DROP TABLE IF EXISTS `auditoria_liquidacion`;
+DROP TABLE IF EXISTS `auditoria_sesion`;
+DROP TABLE IF EXISTS `auditoria_resguardo`;
+DROP TABLE IF EXISTS `liquidacion_concepto`;
+DROP TABLE IF EXISTS `liquidacion_viaje`;
+DROP TABLE IF EXISTS `liquidacion`;
+DROP TABLE IF EXISTS `concepto`;
 DROP TABLE IF EXISTS `viaje`;
 DROP TABLE IF EXISTS `ubicacion`;
 DROP TABLE IF EXISTS `grupo_permiso`;
@@ -107,7 +114,8 @@ CREATE TABLE `usuario_grupo` (
 INSERT INTO `modulo` (`id`, `nombre`) VALUES
 (1, 'Seguridad'),
 (2, 'Operaciones'),
-(3, 'Reportes');
+(3, 'Reportes'),
+(4, 'Sueldos');
 
 -- Formularios: Seguridad 1-5, Operaciones 6-10
 INSERT INTO `formulario` (`id`, `nombre`, `modulo_id`) VALUES
@@ -122,7 +130,11 @@ INSERT INTO `formulario` (`id`, `nombre`, `modulo_id`) VALUES
 (9, 'Gestionar Marcas', 2),
 (10, 'Gestionar Tipos de Carga', 2),
 (11, 'Ver Reportes', 3),
-(12, 'Gestionar Ubicaciones', 2);
+(12, 'Gestionar Ubicaciones', 2),
+(13, 'Calcular Sueldos', 4),
+(14, 'Conceptos de Liquidacion', 4),
+(15, 'Auditoria', 1),
+(16, 'Resguardo y Restauracion', 1);
 
 -- Acciones: Seguridad 1-17, Operaciones 18+
 -- Viajes: Ver Viajes, Registrar Viaje, Editar Viaje, Finalizar Viaje, Eliminar Viaje
@@ -170,7 +182,19 @@ INSERT INTO `accion` (`id`, `nombre`) VALUES
 (40, 'Ver Ubicaciones'),
 (41, 'Crear Ubicacion'),
 (42, 'Editar Ubicacion'),
-(43, 'Eliminar Ubicacion');
+(43, 'Eliminar Ubicacion'),
+(44, 'Ver Liquidaciones'),
+(45, 'Calcular Sueldos'),
+(46, 'Confirmar Liquidacion'),
+(47, 'Pagar Liquidacion'),
+(48, 'Anular Liquidacion'),
+(49, 'Ver Conceptos'),
+(50, 'Crear Concepto'),
+(51, 'Editar Concepto'),
+(52, 'Eliminar Concepto'),
+(53, 'Ver Auditoria'),
+(54, 'Realizar Resguardo'),
+(55, 'Restaurar Resguardo');
 
 -- Enlazar accion_formulario
 -- Seguridad (igual que antes)
@@ -189,7 +213,13 @@ INSERT INTO `accion_formulario` (`accion_id`, `formulario_id`) VALUES
 -- Reportes: Ver Reportes (form 11)
 (39, 11),
 -- Ubicaciones (form 12)
-(40, 12), (41, 12), (42, 12), (43, 12);
+(40, 12), (41, 12), (42, 12), (43, 12),
+-- Sueldos: Calcular Sueldos (13), Conceptos (14)
+(44, 13), (45, 13), (46, 13), (47, 13), (48, 13),
+(49, 14), (50, 14), (51, 14), (52, 14),
+-- Seguridad: Auditoria (15), Resguardo y Restauracion (16)
+(53, 15),
+(54, 16), (55, 16);
 
 -- Grupos
 INSERT INTO `grupo` (`id`, `nombre`, `estaActivo`) VALUES
@@ -271,6 +301,7 @@ CREATE TABLE `chofer` (
   `dni` varchar(20) NOT NULL,
   `telefono` varchar(50) NOT NULL,
   `email` varchar(255) DEFAULT NULL,
+  `porcentajeComision` decimal(5,2) NOT NULL DEFAULT 15.00,
   `activo` tinyint NOT NULL DEFAULT 1,
   `createdAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `updatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
@@ -400,3 +431,168 @@ UPDATE `viaje`
 SET `valorTotal` = `valor` * COALESCE(`pesoFinal`, `pesoEstimado`);
 
 SET SQL_SAFE_UPDATES = @old_sql_safe_updates;
+
+-- =============================================================================
+-- TRABAJO DE DIPLOMA: CALCULAR SUELDOS
+-- =============================================================================
+CREATE TABLE `concepto` (
+  `id` char(36) NOT NULL,
+  `nombre` varchar(255) NOT NULL,
+  `tipo` enum('ADICIONAL','DESCUENTO') NOT NULL,
+  `modoCalculo` enum('MONTO_FIJO','PORCENTAJE_BRUTO','COMBUSTIBLE') NOT NULL,
+  `activo` tinyint NOT NULL DEFAULT 1,
+  `createdAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  `deletedAt` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `UQ_concepto_nombre` (`nombre`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `liquidacion` (
+  `id` char(36) NOT NULL,
+  `choferId` char(36) NOT NULL,
+  `anio` int NOT NULL,
+  `mes` int NOT NULL,
+  `porcentajeComision` decimal(5,2) NOT NULL,
+  `totalViajes` decimal(14,2) NOT NULL,
+  `bruto` decimal(14,2) NOT NULL,
+  `totalAdicionales` decimal(14,2) NOT NULL,
+  `totalDescuentos` decimal(14,2) NOT NULL,
+  `neto` decimal(14,2) NOT NULL,
+  `estado` enum('BORRADOR','CONFIRMADA','PAGADA','ANULADA') NOT NULL DEFAULT 'BORRADOR',
+  `fechaConfirmacion` datetime DEFAULT NULL,
+  `fechaPago` datetime DEFAULT NULL,
+  `motivoAnulacion` varchar(500) DEFAULT NULL,
+  `createdAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`id`),
+  KEY `IX_liquidacion_periodo` (`anio`, `mes`),
+  KEY `FK_liquidacion_chofer` (`choferId`),
+  CONSTRAINT `FK_liquidacion_chofer` FOREIGN KEY (`choferId`) REFERENCES `chofer` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `liquidacion_viaje` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `liquidacionId` char(36) NOT NULL,
+  `viajeId` char(36) NOT NULL,
+  `valorViaje` decimal(14,2) NOT NULL,
+  `comision` decimal(14,2) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `FK_liqviaje_liquidacion` (`liquidacionId`),
+  KEY `FK_liqviaje_viaje` (`viajeId`),
+  CONSTRAINT `FK_liqviaje_liquidacion` FOREIGN KEY (`liquidacionId`) REFERENCES `liquidacion` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `FK_liqviaje_viaje` FOREIGN KEY (`viajeId`) REFERENCES `viaje` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `liquidacion_concepto` (
+  `id` int NOT NULL AUTO_INCREMENT,
+  `liquidacionId` char(36) NOT NULL,
+  `conceptoId` char(36) NOT NULL,
+  `tipo` enum('ADICIONAL','DESCUENTO') NOT NULL,
+  `modoCalculo` enum('MONTO_FIJO','PORCENTAJE_BRUTO','COMBUSTIBLE') NOT NULL,
+  `descripcion` varchar(255) DEFAULT NULL,
+  `valor` decimal(14,2) DEFAULT NULL,
+  `litros` decimal(14,2) DEFAULT NULL,
+  `precioLitro` decimal(14,2) DEFAULT NULL,
+  `monto` decimal(14,2) NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `FK_liqconcepto_liquidacion` (`liquidacionId`),
+  KEY `FK_liqconcepto_concepto` (`conceptoId`),
+  CONSTRAINT `FK_liqconcepto_liquidacion` FOREIGN KEY (`liquidacionId`) REFERENCES `liquidacion` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `FK_liqconcepto_concepto` FOREIGN KEY (`conceptoId`) REFERENCES `concepto` (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+INSERT INTO `concepto` (`id`, `nombre`, `tipo`, `modoCalculo`) VALUES
+('f6000006-0006-4000-8000-000000000001', 'Adelanto de sueldo', 'DESCUENTO', 'MONTO_FIJO'),
+('f6000006-0006-4000-8000-000000000002', 'Combustible excedente', 'DESCUENTO', 'COMBUSTIBLE'),
+('f6000006-0006-4000-8000-000000000003', 'Daño de mercadería', 'DESCUENTO', 'PORCENTAJE_BRUTO'),
+('f6000006-0006-4000-8000-000000000004', 'Multa de tránsito', 'DESCUENTO', 'MONTO_FIJO'),
+('f6000006-0006-4000-8000-000000000005', 'Viáticos', 'ADICIONAL', 'MONTO_FIJO'),
+('f6000006-0006-4000-8000-000000000006', 'Premio por desempeño', 'ADICIONAL', 'PORCENTAJE_BRUTO');
+
+-- =============================================================================
+-- AUDITORÍA
+-- =============================================================================
+CREATE TABLE `auditoria_liquidacion` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `liquidacionId` char(36) NOT NULL,
+  `accion` enum('INSERT','UPDATE','DELETE') NOT NULL,
+  `valoresAnteriores` json DEFAULT NULL,
+  `valoresNuevos` json DEFAULT NULL,
+  `usuarioId` int DEFAULT NULL,
+  `usuarioCorreo` varchar(255) DEFAULT NULL,
+  `fecha` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `IX_audliq_liquidacion` (`liquidacionId`),
+  KEY `IX_audliq_fecha` (`fecha`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `auditoria_sesion` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `usuarioId` int DEFAULT NULL,
+  `correo` varchar(255) NOT NULL,
+  `tipo` enum('LOGIN','LOGOUT','LOGIN_FALLIDO') NOT NULL,
+  `ip` varchar(64) DEFAULT NULL,
+  `userAgent` varchar(255) DEFAULT NULL,
+  `fecha` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`),
+  KEY `IX_audses_fecha` (`fecha`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `auditoria_resguardo` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `tipo` enum('RESGUARDO','RESTAURACION') NOT NULL,
+  `archivo` varchar(255) NOT NULL,
+  `tamanioBytes` bigint DEFAULT NULL,
+  `exitoso` tinyint NOT NULL,
+  `detalle` varchar(1000) DEFAULT NULL,
+  `usuarioId` int DEFAULT NULL,
+  `usuarioCorreo` varchar(255) DEFAULT NULL,
+  `fecha` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- Triggers de trazabilidad: guardan los valores anteriores y nuevos de cada cambio.
+-- El usuario lo informa el back en @auditoria_usuario_id / @auditoria_usuario_correo.
+DROP TRIGGER IF EXISTS `trg_liquidacion_ai`;
+DROP TRIGGER IF EXISTS `trg_liquidacion_au`;
+DROP TRIGGER IF EXISTS `trg_liquidacion_ad`;
+
+DELIMITER $$
+CREATE TRIGGER `trg_liquidacion_ai` AFTER INSERT ON `liquidacion` FOR EACH ROW
+BEGIN
+  INSERT INTO `auditoria_liquidacion` (`liquidacionId`, `accion`, `valoresAnteriores`, `valoresNuevos`, `usuarioId`, `usuarioCorreo`)
+  VALUES (NEW.id, 'INSERT', NULL,
+    JSON_OBJECT('choferId', NEW.choferId, 'anio', NEW.anio, 'mes', NEW.mes,
+      'porcentajeComision', NEW.porcentajeComision, 'totalViajes', NEW.totalViajes, 'bruto', NEW.bruto,
+      'totalAdicionales', NEW.totalAdicionales, 'totalDescuentos', NEW.totalDescuentos, 'neto', NEW.neto,
+      'estado', NEW.estado, 'motivoAnulacion', NEW.motivoAnulacion),
+    @auditoria_usuario_id, @auditoria_usuario_correo);
+END$$
+
+CREATE TRIGGER `trg_liquidacion_au` AFTER UPDATE ON `liquidacion` FOR EACH ROW
+BEGIN
+  INSERT INTO `auditoria_liquidacion` (`liquidacionId`, `accion`, `valoresAnteriores`, `valoresNuevos`, `usuarioId`, `usuarioCorreo`)
+  VALUES (NEW.id, 'UPDATE',
+    JSON_OBJECT('choferId', OLD.choferId, 'anio', OLD.anio, 'mes', OLD.mes,
+      'porcentajeComision', OLD.porcentajeComision, 'totalViajes', OLD.totalViajes, 'bruto', OLD.bruto,
+      'totalAdicionales', OLD.totalAdicionales, 'totalDescuentos', OLD.totalDescuentos, 'neto', OLD.neto,
+      'estado', OLD.estado, 'motivoAnulacion', OLD.motivoAnulacion),
+    JSON_OBJECT('choferId', NEW.choferId, 'anio', NEW.anio, 'mes', NEW.mes,
+      'porcentajeComision', NEW.porcentajeComision, 'totalViajes', NEW.totalViajes, 'bruto', NEW.bruto,
+      'totalAdicionales', NEW.totalAdicionales, 'totalDescuentos', NEW.totalDescuentos, 'neto', NEW.neto,
+      'estado', NEW.estado, 'motivoAnulacion', NEW.motivoAnulacion),
+    @auditoria_usuario_id, @auditoria_usuario_correo);
+END$$
+
+CREATE TRIGGER `trg_liquidacion_ad` AFTER DELETE ON `liquidacion` FOR EACH ROW
+BEGIN
+  INSERT INTO `auditoria_liquidacion` (`liquidacionId`, `accion`, `valoresAnteriores`, `valoresNuevos`, `usuarioId`, `usuarioCorreo`)
+  VALUES (OLD.id, 'DELETE',
+    JSON_OBJECT('choferId', OLD.choferId, 'anio', OLD.anio, 'mes', OLD.mes,
+      'porcentajeComision', OLD.porcentajeComision, 'totalViajes', OLD.totalViajes, 'bruto', OLD.bruto,
+      'totalAdicionales', OLD.totalAdicionales, 'totalDescuentos', OLD.totalDescuentos, 'neto', OLD.neto,
+      'estado', OLD.estado, 'motivoAnulacion', OLD.motivoAnulacion),
+    NULL, @auditoria_usuario_id, @auditoria_usuario_correo);
+END$$
+DELIMITER ;

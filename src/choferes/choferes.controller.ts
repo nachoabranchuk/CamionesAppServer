@@ -27,14 +27,36 @@ export class ChoferesController {
     return this.service.create(dto);
   }
 
-  @RequiereAcciones('Ver Choferes', 'Crear Chofer', 'Editar Chofer', 'Eliminar Chofer', 'Ver Viajes', 'Registrar Viaje', 'Editar Viaje', 'Ver Reportes')
+  @RequiereAcciones(
+    'Ver Choferes',
+    'Crear Chofer',
+    'Editar Chofer',
+    'Eliminar Chofer',
+    'Ver Viajes',
+    'Registrar Viaje',
+    'Editar Viaje',
+    'Ver Reportes',
+    'Ver Liquidaciones',
+    'Calcular Sueldos',
+  )
   @Get()
   findAll(@Query('activo') activo?: string) {
     const activoOnly = activo !== 'false';
     return this.service.findAll(activoOnly);
   }
 
-  @RequiereAcciones('Ver Choferes', 'Crear Chofer', 'Editar Chofer', 'Eliminar Chofer', 'Ver Viajes', 'Registrar Viaje', 'Editar Viaje', 'Ver Reportes')
+  @RequiereAcciones(
+    'Ver Choferes',
+    'Crear Chofer',
+    'Editar Chofer',
+    'Eliminar Chofer',
+    'Ver Viajes',
+    'Registrar Viaje',
+    'Editar Viaje',
+    'Ver Reportes',
+    'Ver Liquidaciones',
+    'Calcular Sueldos',
+  )
   @Get(':id')
   findOne(@Param('id', ParseUUIDPipe) id: string) {
     return this.service.findOne(id);
@@ -42,10 +64,7 @@ export class ChoferesController {
 
   @RequiereAcciones('Editar Chofer')
   @Put(':id')
-  update(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateChoferDto,
-  ) {
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateChoferDto) {
     return this.service.update(id, dto);
   }
 

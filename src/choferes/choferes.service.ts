@@ -24,9 +24,12 @@ export class ChoferesService {
           apellido: dto.apellido,
           telefono: dto.telefono,
           email: dto.email ?? null,
+          porcentajeComision: dto.porcentajeComision ?? 15,
           activo: dto.activo ?? true,
         });
-        return this.repo.findOne({ where: { id: existing.id } }) as Promise<Chofer>;
+        return this.repo.findOne({
+          where: { id: existing.id },
+        }) as Promise<Chofer>;
       }
       throw new ConflictException('Ya existe un chofer con ese DNI');
     }
@@ -36,6 +39,7 @@ export class ChoferesService {
       dni: dto.dni,
       telefono: dto.telefono,
       email: dto.email ?? null,
+      porcentajeComision: dto.porcentajeComision ?? 15,
       activo: dto.activo ?? true,
     });
     return this.repo.save(chofer);

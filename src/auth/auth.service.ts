@@ -6,6 +6,12 @@ import * as bcrypt from 'bcrypt';
 import { User } from '../entidades/seguridad/users/users.entity';
 import { SeguridadService } from '../entidades/seguridad/seguridad.service';
 import type { LoginDto, RegisterDto, AuthResponseDto } from './auth.dto';
+import { AuditoriaService } from '../auditoria/auditoria.service';
+
+export interface ContextoSesion {
+  ip?: string | null;
+  userAgent?: string | null;
+}
 
 @Injectable()
 export class AuthService {
@@ -14,6 +20,7 @@ export class AuthService {
     private userRepository: Repository<User>,
     private jwtService: JwtService,
     private seguridadService: SeguridadService,
+    private auditoria: AuditoriaService,
   ) {}
 
   async validateUser(correo: string, contrasena: string): Promise<User | null> {
@@ -27,11 +34,25 @@ export class AuthService {
     return user;
   }
 
-  async login(loginDto: LoginDto): Promise<AuthResponseDto> {
+  async login(
+    loginDto: LoginDto,
+    ctx: ContextoSesion = {},
+  ): Promise<AuthResponseDto> {
     const user = await this.validateUser(loginDto.correo, loginDto.contrasena);
     if (!user) {
+      await this.auditoria.registrarSesion({
+        tipo: 'LOGIN_FALLIDO',
+        correo: loginDto.correo ?? '',
+        ...ctx,
+      });
       throw new UnauthorizedException('Credenciales inválidas');
     }
+    await this.auditoria.registrarSesion({
+      tipo: 'LOGIN',
+      correo: user.correo,
+      usuarioId: user.id,
+      ...ctx,
+    });
     const modulosAccesibles =
       await this.seguridadService.obtenerModulosAccesibles(user.id);
     const payload = { sub: user.id, correo: user.correo };
@@ -50,6 +71,16 @@ export class AuthService {
         modulosAccesibles,
       },
     };
+  }
+
+  async logout(user: { id: number; correo: string }, ctx: ContextoSesion = {}) {
+    await this.auditoria.registrarSesion({
+      tipo: 'LOGOUT',
+      correo: user.correo,
+      usuarioId: user.id,
+      ...ctx,
+    });
+    return { message: 'Sesión cerrada' };
   }
 
   async register(registerDto: RegisterDto): Promise<AuthResponseDto> {

@@ -6,6 +6,7 @@ import {
   UseGuards,
   Request,
   Param,
+  HttpCode,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { AuthService } from './auth.service';
@@ -28,8 +29,32 @@ export class AuthController {
   ) {}
 
   @Post('login')
-  async login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  async login(
+    @Body() loginDto: LoginDto,
+    @Request()
+    req: { ip?: string; headers: Record<string, string | undefined> },
+  ) {
+    return this.authService.login(loginDto, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
+  }
+
+  @Post('logout')
+  @HttpCode(200)
+  @UseGuards(AuthGuard('jwt'))
+  async logout(
+    @Request()
+    req: {
+      user: { id: number; correo: string };
+      ip?: string;
+      headers: Record<string, string | undefined>;
+    },
+  ) {
+    return this.authService.logout(req.user, {
+      ip: req.ip,
+      userAgent: req.headers['user-agent'],
+    });
   }
 
   @Post('change-password')

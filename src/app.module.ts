@@ -16,6 +16,9 @@ import { ViajesModule } from './viajes/viajes.module';
 import { ReportesModule } from './reportes/reportes.module';
 import { AuthModule } from './auth/auth.module';
 import { UbicacionesModule } from './ubicaciones/ubicaciones.module';
+import { LiquidacionesModule } from './liquidaciones/liquidaciones.module';
+import { AuditoriaModule } from './auditoria/auditoria.module';
+import { ResguardoModule } from './resguardo/resguardo.module';
 
 @Module({
   imports: [
@@ -61,6 +64,9 @@ import { UbicacionesModule } from './ubicaciones/ubicaciones.module';
     ViajesModule,
     ReportesModule,
     UbicacionesModule,
+    AuditoriaModule,
+    LiquidacionesModule,
+    ResguardoModule,
   ],
   controllers: [AppController],
   providers: [AppService],

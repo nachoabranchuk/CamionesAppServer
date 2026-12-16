@@ -214,4 +214,134 @@ export class ReportesService {
     const valorPorKm = sumKm > 0 ? sumValor / sumKm : 0;
     return { valorPorKm: Math.round(valorPorKm * 100) / 100 };
   }
+
+  /**
+   * Reporte de Trabajo de Diploma: cuánto se paga en sueldos frente a lo que se factura, mes a mes.
+   * Sueldos = neto de liquidaciones CONFIRMADAS o PAGADAS. Facturado = viajes FINALIZADOS.
+   */
+  async getCostoSueldos(anio: number) {
+    const [facturado, sueldos] = await Promise.all([
+      this.viajeRepo.manager.query<Array<{ mes: number; total: string }>>(
+        `SELECT MONTH(fecha) AS mes, COALESCE(SUM(valorTotal),0) AS total
+         FROM viaje WHERE estado = 'FINALIZADO' AND deletedAt IS NULL AND YEAR(fecha) = ?
+         GROUP BY MONTH(fecha)`,
+        [anio],
+      ),
+      this.viajeRepo.manager.query<
+        Array<{
+          mes: number;
+          neto: string;
+          descuentos: string;
+          liquidaciones: string;
+        }>
+      >(
+        `SELECT mes, COALESCE(SUM(neto),0) AS neto, COALESCE(SUM(totalDescuentos),0) AS descuentos,
+                COUNT(*) AS liquidaciones
+         FROM liquidacion WHERE estado IN ('CONFIRMADA','PAGADA') AND anio = ?
+         GROUP BY mes`,
+        [anio],
+      ),
+    ]);
+    const nombres = [
+      'Ene',
+      'Feb',
+      'Mar',
+      'Abr',
+      'May',
+      'Jun',
+      'Jul',
+      'Ago',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dic',
+    ];
+    const meses = nombres.map((nombre, i) => {
+      const f = Number(
+        facturado.find((x) => Number(x.mes) === i + 1)?.total ?? 0,
+      );
+      const s = sueldos.find((x) => Number(x.mes) === i + 1);
+      const neto = Number(s?.neto ?? 0);
+      return {
+        mes: i + 1,
+        nombre,
+        facturado: Math.round(f * 100) / 100,
+        sueldos: Math.round(neto * 100) / 100,
+        descuentos: Math.round(Number(s?.descuentos ?? 0) * 100) / 100,
+        margen: Math.round((f - neto) * 100) / 100,
+        incidencia: f > 0 ? Math.round((neto / f) * 10000) / 100 : 0,
+        liquidaciones: Number(s?.liquidaciones ?? 0),
+      };
+    });
+    const totalFacturado = meses.reduce((a, m) => a + m.facturado, 0);
+    const totalSueldos = meses.reduce((a, m) => a + m.sueldos, 0);
+    return {
+      anio,
+      meses,
+      totalFacturado: Math.round(totalFacturado * 100) / 100,
+      totalSueldos: Math.round(totalSueldos * 100) / 100,
+      incidenciaAnual:
+        totalFacturado > 0
+          ? Math.round((totalSueldos / totalFacturado) * 10000) / 100
+          : 0,
+    };
+  }
+
+  /** Sueldos por chofer en un año (y opcionalmente un mes): viajes, facturado, bruto, descuentos y neto */
+  async getSueldosPorChofer(anio: number, mes?: number) {
+    const params: Array<number> = [anio];
+    let filtroMes = '';
+    if (mes) {
+      filtroMes = 'AND l.mes = ?';
+      params.push(mes);
+    }
+    const filas = await this.viajeRepo.manager.query<
+      Array<{
+        choferId: string;
+        chofer: string;
+        viajes: string;
+        facturado: string;
+      }>
+    >(
+      `SELECT c.id AS choferId, CONCAT(c.apellido, ', ', c.nombre) AS chofer,
+              COUNT(DISTINCT lv.viajeId) AS viajes,
+              COALESCE(SUM(lv.valorViaje),0) AS facturado
+       FROM liquidacion l
+       JOIN chofer c ON c.id = l.choferId
+       LEFT JOIN liquidacion_viaje lv ON lv.liquidacionId = l.id
+       WHERE l.estado IN ('CONFIRMADA','PAGADA') AND l.anio = ? ${filtroMes}
+       GROUP BY c.id, c.apellido, c.nombre`,
+      params,
+    );
+    const totales = await this.viajeRepo.manager.query<
+      Array<{
+        choferId: string;
+        bruto: string;
+        adicionales: string;
+        descuentos: string;
+        neto: string;
+      }>
+    >(
+      `SELECT l.choferId, SUM(l.bruto) AS bruto, SUM(l.totalAdicionales) AS adicionales,
+              SUM(l.totalDescuentos) AS descuentos, SUM(l.neto) AS neto
+       FROM liquidacion l
+       WHERE l.estado IN ('CONFIRMADA','PAGADA') AND l.anio = ? ${filtroMes}
+       GROUP BY l.choferId`,
+      params,
+    );
+    return filas
+      .map((f) => {
+        const t = totales.find((x) => x.choferId === f.choferId);
+        return {
+          chofer: f.chofer,
+          viajes: Number(f.viajes),
+          facturado: Number(f.facturado),
+          bruto: Number(t?.bruto ?? 0),
+          adicionales: Number(t?.adicionales ?? 0),
+          descuentos: Number(t?.descuentos ?? 0),
+          neto: Number(t?.neto ?? 0),
+        };
+      })
+      .sort((a, b) => b.neto - a.neto);
+  }
 }

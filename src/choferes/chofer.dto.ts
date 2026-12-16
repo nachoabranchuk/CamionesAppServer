@@ -4,7 +4,11 @@ import {
   IsOptional,
   IsEmail,
   MaxLength,
+  IsNumber,
+  Min,
+  Max,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 
 export class CreateChoferDto {
   @IsString()
@@ -27,6 +31,13 @@ export class CreateChoferDto {
   @IsEmail()
   @MaxLength(255)
   email?: string | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  @Max(100)
+  @Type(() => Number)
+  porcentajeComision?: number;
 
   @IsOptional()
   @IsBoolean()
@@ -58,6 +69,13 @@ export class UpdateChoferDto {
   @IsEmail()
   @MaxLength(255)
   email?: string | null;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.01)
+  @Max(100)
+  @Type(() => Number)
+  porcentajeComision?: number;
 
   @IsOptional()
   @IsBoolean()

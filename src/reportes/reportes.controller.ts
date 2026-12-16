@@ -52,4 +52,24 @@ export class ReportesController {
   getRendimientoKm(@Query() filters: ReportesFiltersDto) {
     return this.service.getRendimientoKm(filters);
   }
+
+  @Get('costo-sueldos')
+  @RequiereAcciones('Ver Reportes')
+  getCostoSueldos(@Query('anio') anio?: string) {
+    return this.service.getCostoSueldos(
+      anio ? Number(anio) : new Date().getFullYear(),
+    );
+  }
+
+  @Get('sueldos-por-chofer')
+  @RequiereAcciones('Ver Reportes')
+  getSueldosPorChofer(
+    @Query('anio') anio?: string,
+    @Query('mes') mes?: string,
+  ) {
+    return this.service.getSueldosPorChofer(
+      anio ? Number(anio) : new Date().getFullYear(),
+      mes ? Number(mes) : undefined,
+    );
+  }
 }
