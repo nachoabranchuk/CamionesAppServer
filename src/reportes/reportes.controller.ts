@@ -1,11 +1,13 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
-import { RequiereAcciones } from '../entidades/seguridad/decorators/acciones.decorator';
+import { Controller, Get, Query } from '@nestjs/common';
+import {
+  Protegido,
+  RequiereAcciones,
+} from '../entidades/seguridad/decorators/acciones.decorator';
 import { ReportesService } from './reportes.service';
 import { ReportesFiltersDto } from './dto/reportes-filters.dto';
 
 @Controller('reportes')
-@UseGuards(AuthGuard('jwt'))
+@Protegido()
 export class ReportesController {
   constructor(private service: ReportesService) {}
 

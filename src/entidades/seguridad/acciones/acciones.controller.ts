@@ -5,27 +5,32 @@ import {
   Body,
   Param,
   ParseIntPipe,
-  UseGuards,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import { AccionesService } from './acciones.service';
 import { AccionResponseDto, UpdateAccionDto } from './acciones.dto';
+import {
+  Protegido,
+  RequiereAcciones,
+} from '../decorators/acciones.decorator';
 
 @Controller('acciones')
-@UseGuards(AuthGuard('jwt'))
+@Protegido()
 export class AccionesController {
   constructor(private readonly accionesService: AccionesService) {}
 
+  @RequiereAcciones('Ver Acciones', 'Ver Formularios', 'Crear Formulario', 'Editar Formulario', 'Crear Grupo', 'Editar Grupo')
   @Get()
   async findAll(): Promise<AccionResponseDto[]> {
     return this.accionesService.findAll();
   }
 
+  @RequiereAcciones('Ver Acciones', 'Ver Formularios', 'Crear Formulario', 'Editar Formulario', 'Crear Grupo', 'Editar Grupo')
   @Get('predefinidas/listado')
   async getPredefinedActions(): Promise<Array<{ key: string; label: string }>> {
     return this.accionesService.getPredefinedActions();
   }
 
+  @RequiereAcciones('Ver Acciones', 'Ver Formularios', 'Crear Formulario', 'Editar Formulario', 'Crear Grupo', 'Editar Grupo')
   @Get('predefinidas/con-grupos')
   async getPredefinedActionsWithGrupos(): Promise<
     Array<{
@@ -43,6 +48,7 @@ export class AccionesController {
     return this.accionesService.getPredefinedActionsWithGrupos();
   }
 
+  @RequiereAcciones('Ver Acciones', 'Ver Formularios', 'Crear Formulario', 'Editar Formulario', 'Crear Grupo', 'Editar Grupo')
   @Get('verify-match')
   async verifyAccionesMatch(): Promise<{
     totalInDb: number;
@@ -56,6 +62,7 @@ export class AccionesController {
     return this.accionesService.verifyAccionesMatch();
   }
 
+  @RequiereAcciones('Ver Acciones', 'Ver Formularios', 'Crear Formulario', 'Editar Formulario', 'Crear Grupo', 'Editar Grupo')
   @Get(':id')
   async findOne(
     @Param('id', ParseIntPipe) id: number,
@@ -63,6 +70,7 @@ export class AccionesController {
     return this.accionesService.findOne(id);
   }
 
+  @RequiereAcciones('Editar Formulario')
   @Put(':id')
   async update(
     @Param('id', ParseIntPipe) id: number,

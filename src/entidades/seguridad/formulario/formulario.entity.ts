@@ -1,7 +1,6 @@
 import { Entity, PrimaryGeneratedColumn, Column, ManyToOne, JoinColumn, ManyToMany, JoinTable } from 'typeorm';
 import { Acciones } from 'src/entidades/seguridad/acciones/acciones.entity';
 import { Modulo } from 'src/entidades/seguridad/modulo/modulo.entity';
-import { Grupo } from 'src/entidades/seguridad/grupos/grupos.entity';
 
 @Entity()
 export class Formulario {
@@ -25,7 +24,4 @@ export class Formulario {
     inverseJoinColumn: { name: 'accion_id', referencedColumnName: 'id' },
   })
   acciones: Acciones[];
-
-  @ManyToMany(() => Grupo, grupo => grupo.formularios)
-  grupos: Grupo[];
 }

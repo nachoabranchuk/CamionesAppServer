@@ -9,6 +9,8 @@ SET FOREIGN_KEY_CHECKS = 0;
 -- DROP tablas (orden: dependientes primero)
 -- -----------------------------------------------------------------------------
 DROP TABLE IF EXISTS `viaje`;
+DROP TABLE IF EXISTS `ubicacion`;
+DROP TABLE IF EXISTS `grupo_permiso`;
 DROP TABLE IF EXISTS `usuario_grupo`;
 DROP TABLE IF EXISTS `grupo_formulario`;
 DROP TABLE IF EXISTS `grupo_jerarquia`;
@@ -66,13 +68,18 @@ CREATE TABLE `grupo` (
   PRIMARY KEY (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE `grupo_formulario` (
+-- Permisos de un grupo: acciones puntuales de cada formulario.
+-- Permite asignar el formulario completo (todas sus acciones) o acciones sueltas.
+CREATE TABLE `grupo_permiso` (
   `grupo_id` int NOT NULL,
   `formulario_id` int NOT NULL,
-  PRIMARY KEY (`grupo_id`, `formulario_id`),
-  KEY `FK_grupo_formulario_formulario` (`formulario_id`),
-  CONSTRAINT `FK_grupo_formulario_grupo` FOREIGN KEY (`grupo_id`) REFERENCES `grupo` (`id`) ON DELETE CASCADE,
-  CONSTRAINT `FK_grupo_formulario_formulario` FOREIGN KEY (`formulario_id`) REFERENCES `formulario` (`id`) ON DELETE CASCADE
+  `accion_id` int NOT NULL,
+  PRIMARY KEY (`grupo_id`, `formulario_id`, `accion_id`),
+  KEY `FK_grupo_permiso_formulario` (`formulario_id`),
+  KEY `FK_grupo_permiso_accion` (`accion_id`),
+  CONSTRAINT `FK_grupo_permiso_grupo` FOREIGN KEY (`grupo_id`) REFERENCES `grupo` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `FK_grupo_permiso_formulario` FOREIGN KEY (`formulario_id`) REFERENCES `formulario` (`id`) ON DELETE CASCADE,
+  CONSTRAINT `FK_grupo_permiso_accion` FOREIGN KEY (`accion_id`) REFERENCES `accion` (`id`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE `grupo_jerarquia` (
@@ -114,7 +121,8 @@ INSERT INTO `formulario` (`id`, `nombre`, `modulo_id`) VALUES
 (8, 'Gestionar Camiones', 2),
 (9, 'Gestionar Marcas', 2),
 (10, 'Gestionar Tipos de Carga', 2),
-(11, 'Ver Reportes', 3);
+(11, 'Ver Reportes', 3),
+(12, 'Gestionar Ubicaciones', 2);
 
 -- Acciones: Seguridad 1-17, Operaciones 18+
 -- Viajes: Ver Viajes, Registrar Viaje, Editar Viaje, Finalizar Viaje, Eliminar Viaje
@@ -158,7 +166,11 @@ INSERT INTO `accion` (`id`, `nombre`) VALUES
 (36, 'Crear Tipo de Carga'),
 (37, 'Editar Tipo de Carga'),
 (38, 'Eliminar Tipo de Carga'),
-(39, 'Ver Reportes');
+(39, 'Ver Reportes'),
+(40, 'Ver Ubicaciones'),
+(41, 'Crear Ubicacion'),
+(42, 'Editar Ubicacion'),
+(43, 'Eliminar Ubicacion');
 
 -- Enlazar accion_formulario
 -- Seguridad (igual que antes)
@@ -175,7 +187,9 @@ INSERT INTO `accion_formulario` (`accion_id`, `formulario_id`) VALUES
 (31, 9), (32, 9), (33, 9), (34, 9),
 (35, 10), (36, 10), (37, 10), (38, 10),
 -- Reportes: Ver Reportes (form 11)
-(39, 11);
+(39, 11),
+-- Ubicaciones (form 12)
+(40, 12), (41, 12), (42, 12), (43, 12);
 
 -- Grupos
 INSERT INTO `grupo` (`id`, `nombre`, `estaActivo`) VALUES
@@ -183,12 +197,18 @@ INSERT INTO `grupo` (`id`, `nombre`, `estaActivo`) VALUES
 (2, 'Supervisor', 1),
 (3, 'Admin', 1);
 
--- Admin tiene todos los formularios (Seguridad + Operaciones)
-INSERT INTO `grupo_formulario` (`grupo_id`, `formulario_id`) VALUES
-(2, 1), (2, 2),
-(3, 1), (3, 2), (3, 3), (3, 4), (3, 5),
-(3, 6), (3, 7), (3, 8), (3, 9), (3, 10),
-(3, 11);
+-- Admin: todas las acciones de todos los formularios
+INSERT INTO `grupo_permiso` (`grupo_id`, `formulario_id`, `accion_id`)
+SELECT 3, `formulario_id`, `accion_id` FROM `accion_formulario`;
+
+-- Supervisor: Gestionar Usuarios y Gestionar Grupos completos
+INSERT INTO `grupo_permiso` (`grupo_id`, `formulario_id`, `accion_id`)
+SELECT 2, `formulario_id`, `accion_id` FROM `accion_formulario` WHERE `formulario_id` IN (1, 2);
+
+-- Operador: ejemplo de acciones sueltas. Viajes sin "Eliminar Viaje" y solo "Ver" en choferes, camiones y ubicaciones
+INSERT INTO `grupo_permiso` (`grupo_id`, `formulario_id`, `accion_id`) VALUES
+(1, 6, 18), (1, 6, 19), (1, 6, 20), (1, 6, 21),
+(1, 7, 23), (1, 8, 27), (1, 12, 40);
 
 -- =============================================================================
 -- TABLA USER
@@ -275,11 +295,23 @@ CREATE TABLE `camion` (
   CONSTRAINT `FK_camion_marca` FOREIGN KEY (`marcaId`) REFERENCES `marca` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE `ubicacion` (
+  `id` char(36) NOT NULL,
+  `nombre` varchar(255) NOT NULL,
+  `provincia` varchar(255) DEFAULT NULL,
+  `activo` tinyint NOT NULL DEFAULT 1,
+  `createdAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  `updatedAt` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  `deletedAt` datetime(6) DEFAULT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `UQ_ubicacion_nombre` (`nombre`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE `viaje` (
   `id` char(36) NOT NULL,
   `fecha` date NOT NULL,
-  `origen` varchar(255) NOT NULL,
-  `destino` varchar(255) NOT NULL,
+  `origenId` char(36) NOT NULL,
+  `destinoId` char(36) NOT NULL,
   `choferId` char(36) NOT NULL,
   `camionId` char(36) NOT NULL,
   `tipoCargaId` char(36) NOT NULL,
@@ -296,9 +328,13 @@ CREATE TABLE `viaje` (
   KEY `FK_viaje_chofer` (`choferId`),
   KEY `FK_viaje_camion` (`camionId`),
   KEY `FK_viaje_tipoCarga` (`tipoCargaId`),
+  KEY `FK_viaje_origen` (`origenId`),
+  KEY `FK_viaje_destino` (`destinoId`),
   CONSTRAINT `FK_viaje_chofer` FOREIGN KEY (`choferId`) REFERENCES `chofer` (`id`),
   CONSTRAINT `FK_viaje_camion` FOREIGN KEY (`camionId`) REFERENCES `camion` (`id`),
-  CONSTRAINT `FK_viaje_tipoCarga` FOREIGN KEY (`tipoCargaId`) REFERENCES `tipo_carga` (`id`)
+  CONSTRAINT `FK_viaje_tipoCarga` FOREIGN KEY (`tipoCargaId`) REFERENCES `tipo_carga` (`id`),
+  CONSTRAINT `FK_viaje_origen` FOREIGN KEY (`origenId`) REFERENCES `ubicacion` (`id`),
+  CONSTRAINT `FK_viaje_destino` FOREIGN KEY (`destinoId`) REFERENCES `ubicacion` (`id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 -- =============================================================================
@@ -323,9 +359,16 @@ INSERT INTO `camion` (`id`, `patente`, `anio`, `modelo`, `marcaId`, `activo`) VA
 ('d4000004-0004-4000-8000-000000000001', 'AA100BB', 2022, 'R450', 'a1000001-0001-4000-8000-000000000001', 1),
 ('d4000004-0004-4000-8000-000000000002', 'AB200CD', 2021, 'Actros', 'a1000001-0001-4000-8000-000000000002', 1);
 
+INSERT INTO `ubicacion` (`id`, `nombre`, `provincia`, `activo`) VALUES
+('e5000005-0005-4000-8000-000000000001', 'Buenos Aires', 'Buenos Aires', 1),
+('e5000005-0005-4000-8000-000000000002', 'Córdoba', 'Córdoba', 1),
+('e5000005-0005-4000-8000-000000000003', 'Rosario', 'Santa Fe', 1),
+('e5000005-0005-4000-8000-000000000004', 'Zavalla', 'Santa Fe', 1),
+('e5000005-0005-4000-8000-000000000005', 'Puerto San Martín', 'Santa Fe', 1);
+
 -- Un viaje de ejemplo (PENDIENTE)
-INSERT INTO `viaje` (`id`, `fecha`, `origen`, `destino`, `choferId`, `camionId`, `tipoCargaId`, `kilometrosEstimados`, `pesoEstimado`, `pesoFinal`, `valor`, `valorTotal`, `estado`) VALUES
-(UUID(), CURDATE(), 'Buenos Aires', 'Córdoba', 'c3000003-0003-4000-8000-000000000001', 'd4000004-0004-4000-8000-000000000001', 'b2000002-0002-4000-8000-000000000001', 700.00, 20.00, NULL, 7500.00, 150000.00, 'PENDIENTE');
+INSERT INTO `viaje` (`id`, `fecha`, `origenId`, `destinoId`, `choferId`, `camionId`, `tipoCargaId`, `kilometrosEstimados`, `pesoEstimado`, `pesoFinal`, `valor`, `valorTotal`, `estado`) VALUES
+(UUID(), CURDATE(), 'e5000005-0005-4000-8000-000000000001', 'e5000005-0005-4000-8000-000000000002', 'c3000003-0003-4000-8000-000000000001', 'd4000004-0004-4000-8000-000000000001', 'b2000002-0002-4000-8000-000000000001', 700.00, 20.00, NULL, 7500.00, 150000.00, 'PENDIENTE');
 
 -- =============================================================================
 -- Migración compatibilidad: columna valorTotal en viaje

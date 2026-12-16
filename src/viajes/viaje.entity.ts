@@ -12,6 +12,7 @@ import { EstadoViaje } from './estado-viaje.enum';
 import { Chofer } from '../choferes/chofer.entity';
 import { Camion } from '../camiones/camion.entity';
 import { TipoCarga } from '../tipos-carga/tipo-carga.entity';
+import { Ubicacion } from '../ubicaciones/ubicacion.entity';
 
 @Entity('viaje')
 export class Viaje {
@@ -21,11 +22,13 @@ export class Viaje {
   @Column({ type: 'date' })
   fecha: Date;
 
-  @Column({ type: 'varchar', length: 255 })
-  origen: string;
+  @ManyToOne(() => Ubicacion, { eager: false })
+  @JoinColumn({ name: 'origenId' })
+  origen: Ubicacion;
 
-  @Column({ type: 'varchar', length: 255 })
-  destino: string;
+  @ManyToOne(() => Ubicacion, { eager: false })
+  @JoinColumn({ name: 'destinoId' })
+  destino: Ubicacion;
 
   @ManyToOne(() => Chofer, { eager: false })
   @JoinColumn({ name: 'choferId' })

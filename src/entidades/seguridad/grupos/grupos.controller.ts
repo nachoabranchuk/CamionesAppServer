@@ -7,10 +7,8 @@ import {
   Body,
   Param,
   ParseIntPipe,
-  UseGuards,
   Request,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import { GruposService } from './grupos.service';
 import { User } from '../users/users.entity';
 import {
@@ -18,12 +16,17 @@ import {
   UpdateGrupoDto,
   GrupoResponseDto,
 } from './grupos.dto';
+import {
+  Protegido,
+  RequiereAcciones,
+} from '../decorators/acciones.decorator';
 
 @Controller('grupos')
-@UseGuards(AuthGuard('jwt'))
+@Protegido()
 export class GruposController {
   constructor(private readonly gruposService: GruposService) {}
 
+  @RequiereAcciones('Ver Grupos', 'Crear Grupo', 'Editar Grupo', 'Eliminar Grupo', 'Crear Usuario', 'Editar Usuario')
   @Get()
   async findAll(
     @Request() req: { user: User },
@@ -31,6 +34,7 @@ export class GruposController {
     return this.gruposService.findAll(req.user);
   }
 
+  @RequiereAcciones('Ver Grupos', 'Crear Grupo', 'Editar Grupo', 'Eliminar Grupo', 'Crear Usuario', 'Editar Usuario')
   @Get(':id')
   async findOne(
     @Param('id', ParseIntPipe) id: number,
@@ -39,6 +43,7 @@ export class GruposController {
     return this.gruposService.findOne(id, req.user);
   }
 
+  @RequiereAcciones('Crear Grupo')
   @Post()
   async create(
     @Body() createGrupoDto: CreateGrupoDto,
@@ -46,6 +51,7 @@ export class GruposController {
     return this.gruposService.create(createGrupoDto);
   }
 
+  @RequiereAcciones('Editar Grupo')
   @Put(':id')
   async update(
     @Param('id', ParseIntPipe) id: number,
@@ -55,6 +61,7 @@ export class GruposController {
     return this.gruposService.update(id, updateGrupoDto, req.user);
   }
 
+  @RequiereAcciones('Eliminar Grupo')
   @Delete(':id')
   async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
     return this.gruposService.remove(id);

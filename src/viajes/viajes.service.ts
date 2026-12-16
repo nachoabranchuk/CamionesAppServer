@@ -10,6 +10,7 @@ import { EstadoViaje } from './estado-viaje.enum';
 import { Chofer } from '../choferes/chofer.entity';
 import { Camion } from '../camiones/camion.entity';
 import { TipoCarga } from '../tipos-carga/tipo-carga.entity';
+import { Ubicacion } from '../ubicaciones/ubicacion.entity';
 import type {
   CreateViajeDto,
   UpdateViajeDto,
@@ -60,8 +61,53 @@ export class ViajesService {
     return Number.isNaN(total) ? 0 : Number(total.toFixed(2));
   }
 
+  /** No se permiten viajes con fecha posterior a hoy (RF4) */
+  private validarFechaNoFutura(fecha: Date): void {
+    const hoy = new Date();
+    const finDeHoy = new Date(hoy.getFullYear(), hoy.getMonth(), hoy.getDate());
+    if (fecha.getTime() > finDeHoy.getTime()) {
+      throw new BadRequestException('La fecha del viaje no puede ser futura');
+    }
+  }
+
+  private async buscarChofer(id: string): Promise<Chofer> {
+    const chofer = await this.repo.manager
+      .getRepository(Chofer)
+      .findOne({ where: { id } });
+    if (!chofer) throw new BadRequestException('Chofer no encontrado');
+    if (!chofer.activo) throw new BadRequestException('El chofer no está activo');
+    return chofer;
+  }
+
+  private async buscarCamion(id: string): Promise<Camion> {
+    const camion = await this.repo.manager
+      .getRepository(Camion)
+      .findOne({ where: { id } });
+    if (!camion) throw new BadRequestException('Camión no encontrado');
+    if (!camion.activo) throw new BadRequestException('El camión no está activo');
+    return camion;
+  }
+
+  private async buscarTipoCarga(id: string): Promise<TipoCarga> {
+    const tipoCarga = await this.repo.manager
+      .getRepository(TipoCarga)
+      .findOne({ where: { id } });
+    if (!tipoCarga) throw new BadRequestException('Tipo de carga no encontrado');
+    return tipoCarga;
+  }
+
+  private async buscarUbicacion(id: string, campo: string): Promise<Ubicacion> {
+    const ubicacion = await this.repo.manager
+      .getRepository(Ubicacion)
+      .findOne({ where: { id } });
+    if (!ubicacion) throw new BadRequestException(`${campo} no encontrado`);
+    if (!ubicacion.activo) throw new BadRequestException(`${campo} no está activo`);
+    return ubicacion;
+  }
+
   async create(dto: CreateViajeDto): Promise<Viaje> {
     const fecha = this.parseFecha(dto.fecha);
+    this.validarFechaNoFutura(fecha);
     const kilometrosEstimados = Number(dto.kilometrosEstimados);
     const pesoEstimado = Number(dto.pesoEstimado);
     const valor = Number(dto.valor); // valor por unidad de peso
@@ -74,31 +120,20 @@ export class ViajesService {
     if (Number.isNaN(valor) || valor < 0) {
       throw new BadRequestException('Valor debe ser mayor o igual a 0');
     }
+    if (dto.origenId === dto.destinoId) {
+      throw new BadRequestException('El origen y el destino deben ser distintos');
+    }
 
-    const [chofer, camion, tipoCarga] = await Promise.all([
-      this.repo.manager
-        .getRepository(Chofer)
-        .findOne({ where: { id: dto.choferId } }),
-      this.repo.manager
-        .getRepository(Camion)
-        .findOne({ where: { id: dto.camionId } }),
-      this.repo.manager
-        .getRepository(TipoCarga)
-        .findOne({ where: { id: dto.tipoCargaId } }),
-    ]);
-    if (!chofer?.activo)
-      throw new BadRequestException('El chofer no está activo');
-    if (!camion?.activo)
-      throw new BadRequestException('El camión no está activo');
-    if (!chofer) throw new BadRequestException('Chofer no encontrado');
-    if (!camion) throw new BadRequestException('Camión no encontrado');
-    if (!tipoCarga)
-      throw new BadRequestException('Tipo de carga no encontrado');
+    const chofer = await this.buscarChofer(dto.choferId);
+    const camion = await this.buscarCamion(dto.camionId);
+    const tipoCarga = await this.buscarTipoCarga(dto.tipoCargaId);
+    const origen = await this.buscarUbicacion(dto.origenId, 'Origen');
+    const destino = await this.buscarUbicacion(dto.destinoId, 'Destino');
 
     const viaje = this.repo.create({
       fecha,
-      origen: String(dto.origen ?? '').trim(),
-      destino: String(dto.destino ?? '').trim(),
+      origen,
+      destino,
       chofer,
       camion,
       tipoCarga,
@@ -109,7 +144,8 @@ export class ViajesService {
       valorTotal: this.calcularTotal({ valor, pesoEstimado, pesoFinal: null }),
       estado: EstadoViaje.PENDIENTE,
     });
-    return this.repo.save(viaje);
+    const saved = await this.repo.save(viaje);
+    return this.findOne(saved.id) as Promise<Viaje>;
   }
 
   async findAll(filters?: {
@@ -124,7 +160,9 @@ export class ViajesService {
       .createQueryBuilder('v')
       .leftJoinAndSelect('v.chofer', 'chofer')
       .leftJoinAndSelect('v.camion', 'camion')
-      .leftJoinAndSelect('v.tipoCarga', 'tipoCarga');
+      .leftJoinAndSelect('v.tipoCarga', 'tipoCarga')
+      .leftJoinAndSelect('v.origen', 'origen')
+      .leftJoinAndSelect('v.destino', 'destino');
     if (filters?.fechaDesde) {
       qb.andWhere('v.fecha >= :fechaDesde', { fechaDesde: filters.fechaDesde });
     }
@@ -138,10 +176,10 @@ export class ViajesService {
       qb.andWhere('v.estado = :estado', { estado: filters.estado });
     }
     if (filters?.origen) {
-      qb.andWhere('v.origen LIKE :origen', { origen: `%${filters.origen}%` });
+      qb.andWhere('origen.nombre LIKE :origen', { origen: `%${filters.origen}%` });
     }
     if (filters?.destino) {
-      qb.andWhere('v.destino LIKE :destino', {
+      qb.andWhere('destino.nombre LIKE :destino', {
         destino: `%${filters.destino}%`,
       });
     }
@@ -154,52 +192,77 @@ export class ViajesService {
   async findOne(id: string): Promise<Viaje | null> {
     return this.repo.findOne({
       where: { id },
-      relations: ['chofer', 'camion', 'tipoCarga'],
+      relations: ['chofer', 'camion', 'tipoCarga', 'origen', 'destino'],
     });
   }
 
   async update(id: string, dto: UpdateViajeDto): Promise<Viaje> {
-    const viaje = await this.repo.findOne({ where: { id } });
+    const viaje = await this.repo.findOne({
+      where: { id },
+      relations: ['origen', 'destino'],
+    });
     if (!viaje) throw new NotFoundException('Viaje no encontrado');
-    if (viaje.estado === EstadoViaje.FINALIZADO) {
+    if (
+      viaje.estado === EstadoViaje.FINALIZADO ||
+      viaje.estado === EstadoViaje.CANCELADO
+    ) {
       throw new BadRequestException(
-        'No se puede modificar un viaje finalizado',
+        'No se puede modificar un viaje finalizado o cancelado',
       );
     }
-    if (dto.choferId != null) {
-      const chofer = await this.repo.manager
-        .getRepository(Chofer)
-        .findOne({ where: { id: dto.choferId } });
-      if (!chofer?.activo)
-        throw new BadRequestException('El chofer no está activo');
+    if (dto.fecha != null) {
+      viaje.fecha = this.parseFecha(dto.fecha);
+      this.validarFechaNoFutura(viaje.fecha);
     }
-    if (dto.camionId != null) {
-      const camion = await this.repo.manager
-        .getRepository(Camion)
-        .findOne({ where: { id: dto.camionId } });
-      if (!camion?.activo)
-        throw new BadRequestException('El camión no está activo');
-    }
-    if (dto.fecha != null) viaje.fecha = this.parseFecha(dto.fecha);
-    if (dto.origen != null) viaje.origen = dto.origen;
-    if (dto.destino != null) viaje.destino = dto.destino;
-    if (dto.choferId != null) viaje.chofer = { id: dto.choferId } as Chofer;
-    if (dto.camionId != null) viaje.camion = { id: dto.camionId } as Camion;
+    if (dto.choferId != null) viaje.chofer = await this.buscarChofer(dto.choferId);
+    if (dto.camionId != null) viaje.camion = await this.buscarCamion(dto.camionId);
     if (dto.tipoCargaId != null)
-      viaje.tipoCarga = { id: dto.tipoCargaId } as TipoCarga;
+      viaje.tipoCarga = await this.buscarTipoCarga(dto.tipoCargaId);
+    if (dto.origenId != null)
+      viaje.origen = await this.buscarUbicacion(dto.origenId, 'Origen');
+    if (dto.destinoId != null)
+      viaje.destino = await this.buscarUbicacion(dto.destinoId, 'Destino');
+    if (viaje.origen?.id === viaje.destino?.id) {
+      throw new BadRequestException('El origen y el destino deben ser distintos');
+    }
     if (dto.kilometrosEstimados != null)
       viaje.kilometrosEstimados = Number(dto.kilometrosEstimados);
     if (dto.pesoEstimado != null) viaje.pesoEstimado = Number(dto.pesoEstimado);
     if (dto.valor != null) viaje.valor = Number(dto.valor);
-    if (dto.estado != null) viaje.estado = dto.estado;
-    // Recalcular total usando peso estimado mientras no esté finalizado
-    if (viaje.estado !== EstadoViaje.FINALIZADO) {
-      viaje.valorTotal = this.calcularTotal({
-        valor: viaje.valor,
-        pesoEstimado: viaje.pesoEstimado,
-        pesoFinal: viaje.pesoFinal,
-      });
+    viaje.valorTotal = this.calcularTotal({
+      valor: viaje.valor,
+      pesoEstimado: viaje.pesoEstimado,
+      pesoFinal: viaje.pesoFinal,
+    });
+    await this.repo.save(viaje);
+    return this.findOne(id) as Promise<Viaje>;
+  }
+
+  /** PENDIENTE -> EN_CURSO */
+  async iniciar(id: string): Promise<Viaje> {
+    const viaje = await this.repo.findOne({ where: { id } });
+    if (!viaje) throw new NotFoundException('Viaje no encontrado');
+    if (viaje.estado !== EstadoViaje.PENDIENTE) {
+      throw new BadRequestException('Solo se puede iniciar un viaje pendiente');
     }
+    viaje.estado = EstadoViaje.EN_CURSO;
+    await this.repo.save(viaje);
+    return this.findOne(id) as Promise<Viaje>;
+  }
+
+  /** PENDIENTE o EN_CURSO -> CANCELADO */
+  async cancelar(id: string): Promise<Viaje> {
+    const viaje = await this.repo.findOne({ where: { id } });
+    if (!viaje) throw new NotFoundException('Viaje no encontrado');
+    if (
+      viaje.estado !== EstadoViaje.PENDIENTE &&
+      viaje.estado !== EstadoViaje.EN_CURSO
+    ) {
+      throw new BadRequestException(
+        'Solo se puede cancelar un viaje pendiente o en curso',
+      );
+    }
+    viaje.estado = EstadoViaje.CANCELADO;
     await this.repo.save(viaje);
     return this.findOne(id) as Promise<Viaje>;
   }
@@ -224,6 +287,13 @@ export class ViajesService {
   }
 
   async remove(id: string): Promise<void> {
+    const viaje = await this.repo.findOne({ where: { id } });
+    if (!viaje) throw new NotFoundException('Viaje no encontrado');
+    if (viaje.estado === EstadoViaje.FINALIZADO) {
+      throw new BadRequestException(
+        'No se puede eliminar un viaje finalizado: se usa para calcular sueldos',
+      );
+    }
     await this.repo.softDelete(id);
   }
 }

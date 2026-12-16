@@ -182,10 +182,10 @@ export class AccionesService {
   > {
     const [acciones, grupos] = await Promise.all([
       this.accionRepository.find({
-        relations: ['formularios'],
+        relations: ['formularios', 'formularios.modulo'],
       }),
       this.grupoRepository.find({
-        relations: ['formularios', 'formularios.acciones'],
+        relations: ['permisos'],
       }),
     ]);
 
@@ -224,8 +224,8 @@ export class AccionesService {
         const key = `${moduloNombre}.${accion.nombre}`;
 
         const gruposQueTienenAccion = grupos.filter((grupo) =>
-          (grupo.formularios ?? []).some((f) =>
-            (f.acciones ?? []).some((a) => a.id === accion.id),
+          (grupo.permisos ?? []).some(
+            (p) => p.accionId === accion.id && p.formularioId === form.id,
           ),
         );
 

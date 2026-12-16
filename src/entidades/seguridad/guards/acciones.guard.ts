@@ -9,6 +9,12 @@ import { User } from '../users/users.entity';
 
 export const ACCIONES_KEY = 'acciones';
 
+/**
+ * Controla en el back que el usuario logueado tenga permiso para ejecutar el endpoint.
+ * El endpoint se marca con @RequiereAcciones('Accion A', 'Accion B'):
+ * alcanza con que el usuario tenga AL MENOS UNA de esas acciones.
+ * Los usuarios del grupo Admin pasan siempre.
+ */
 @Injectable()
 export class AccionesGuard implements CanActivate {
   constructor(private reflector: Reflector) {}
@@ -21,28 +27,24 @@ export class AccionesGuard implements CanActivate {
 
     if (!accionesRequeridas?.length) return true;
 
-    const request = context.switchToHttp().getRequest();
-    const user = request.user as User | undefined;
+    const request = context.switchToHttp().getRequest<{ user?: User }>();
+    const user = request.user;
 
     if (!user) {
       throw new ForbiddenException('Usuario no autenticado');
     }
 
-    if (
-      user.grupos?.some(
-        (g) => g.nombre?.trim().toLowerCase() === 'admin',
-      )
-    ) {
-      return true;
+    if (!user.estaActivo) {
+      throw new ForbiddenException('Usuario inactivo');
     }
 
-    const tienePermisos = accionesRequeridas.every((accion) =>
+    const tienePermiso = accionesRequeridas.some((accion) =>
       user.tieneAccion(accion),
     );
 
-    if (!tienePermisos) {
+    if (!tienePermiso) {
       throw new ForbiddenException(
-        `No tienes permisos suficientes. Se requieren: ${accionesRequeridas.join(', ')}`,
+        `No tenés permisos suficientes. Se requiere alguna de: ${accionesRequeridas.join(', ')}`,
       );
     }
 

@@ -7,26 +7,30 @@ import {
   Body,
   Param,
   ParseIntPipe,
-  UseGuards,
 } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
 import { UsersService } from './users.service';
 import {
   CreateUserDto,
   UpdateUserDto,
   UserResponseDto,
 } from './users.dto';
+import {
+  Protegido,
+  RequiereAcciones,
+} from '../decorators/acciones.decorator';
 
 @Controller('users')
-@UseGuards(AuthGuard('jwt'))
+@Protegido()
 export class UsersController {
   constructor(private readonly usersService: UsersService) {}
 
+  @RequiereAcciones('Ver Usuarios', 'Crear Usuario', 'Editar Usuario', 'Eliminar Usuario')
   @Get()
   async findAll(): Promise<UserResponseDto[]> {
     return this.usersService.findAll();
   }
 
+  @RequiereAcciones('Ver Usuarios', 'Crear Usuario', 'Editar Usuario', 'Eliminar Usuario')
   @Get(':id')
   async findOne(
     @Param('id', ParseIntPipe) id: number,
@@ -34,11 +38,13 @@ export class UsersController {
     return this.usersService.findOne(id);
   }
 
+  @RequiereAcciones('Crear Usuario')
   @Post()
   async create(@Body() createUserDto: CreateUserDto): Promise<UserResponseDto> {
     return this.usersService.create(createUserDto);
   }
 
+  @RequiereAcciones('Editar Usuario')
   @Put(':id')
   async update(
     @Param('id', ParseIntPipe) id: number,
@@ -47,6 +53,7 @@ export class UsersController {
     return this.usersService.update(id, updateUserDto);
   }
 
+  @RequiereAcciones('Eliminar Usuario')
   @Delete(':id')
   async remove(@Param('id', ParseIntPipe) id: number): Promise<void> {
     return this.usersService.remove(id);

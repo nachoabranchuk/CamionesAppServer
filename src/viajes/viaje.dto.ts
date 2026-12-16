@@ -1,15 +1,11 @@
 import {
-  IsString,
   IsUUID,
   IsNumber,
   IsOptional,
-  IsEnum,
   Min,
-  MaxLength,
   IsDateString,
 } from 'class-validator';
 import { Type, Transform } from 'class-transformer';
-import { EstadoViaje } from './estado-viaje.enum';
 
 /** Asegura que fecha llegue siempre como string YYYY-MM-DD al servicio (evita Date por enableImplicitConversion) */
 function toFechaString(value: unknown): string | undefined {
@@ -24,13 +20,11 @@ export class CreateViajeDto {
   @IsDateString()
   fecha: string;
 
-  @IsString()
-  @MaxLength(255)
-  origen: string;
+  @IsUUID()
+  origenId: string;
 
-  @IsString()
-  @MaxLength(255)
-  destino: string;
+  @IsUUID()
+  destinoId: string;
 
   @IsUUID()
   choferId: string;
@@ -64,14 +58,12 @@ export class UpdateViajeDto {
   fecha?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  origen?: string;
+  @IsUUID()
+  origenId?: string;
 
   @IsOptional()
-  @IsString()
-  @MaxLength(255)
-  destino?: string;
+  @IsUUID()
+  destinoId?: string;
 
   @IsOptional()
   @IsUUID()
@@ -102,10 +94,6 @@ export class UpdateViajeDto {
   @Min(0)
   @Type(() => Number)
   valor?: number;
-
-  @IsOptional()
-  @IsEnum(EstadoViaje)
-  estado?: EstadoViaje;
 }
 
 export class FinalizarViajeDto {

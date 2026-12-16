@@ -15,6 +15,7 @@ import { CamionesModule } from './camiones/camiones.module';
 import { ViajesModule } from './viajes/viajes.module';
 import { ReportesModule } from './reportes/reportes.module';
 import { AuthModule } from './auth/auth.module';
+import { UbicacionesModule } from './ubicaciones/ubicaciones.module';
 
 @Module({
   imports: [
@@ -59,6 +60,7 @@ import { AuthModule } from './auth/auth.module';
     CamionesModule,
     ViajesModule,
     ReportesModule,
+    UbicacionesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

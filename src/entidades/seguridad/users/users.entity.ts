@@ -46,11 +46,19 @@ export class User {
 
   tieneAccion(nombreAccion: string): boolean {
     if (!this.grupos?.length) return false;
-    const isAdmin = this.grupos.some(
-      (g) => g.nombre?.trim().toLowerCase() === 'admin',
-    );
-    if (isAdmin) return true;
+    if (this.esAdmin()) return true;
     return this.grupos.some((grupo) => grupo.tieneAccion(nombreAccion));
+  }
+
+  esAdmin(): boolean {
+    return this.grupos?.some((g) => g.esAdmin() && g.estaActivo) ?? false;
+  }
+
+  obtenerModulos(): string[] {
+    if (!this.grupos?.length) return [];
+    const modulos = new Set<string>();
+    this.grupos.forEach((g) => g.obtenerModulos().forEach((m) => modulos.add(m)));
+    return Array.from(modulos);
   }
 
   obtenerAcciones(): string[] {
