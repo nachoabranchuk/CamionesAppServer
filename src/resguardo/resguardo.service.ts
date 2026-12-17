@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { spawn } from 'child_process';
+import { createHash } from 'crypto';
 import {
   createReadStream,
   createWriteStream,
@@ -17,7 +18,10 @@ import { AuditoriaService } from '../auditoria/auditoria.service';
 import type { UsuarioAuditoria } from '../auditoria/usuario-auditoria';
 
 /** Solo nombres generados por el sistema: evita leer o pisar archivos fuera de la carpeta */
-const NOMBRE_VALIDO = /^trucknet_\d{8}_\d{6}(_pre-restauracion)?\.sql$/;
+const NOMBRE_VALIDO = /^trucknet_\d{8}_\d{6}(_pre-restauracion|_auto)?\.sql$/;
+
+/** Marca que mysqldump escribe al final cuando el volcado terminó bien */
+const MARCA_FIN = 'Dump completed';
 
 export interface ArchivoResguardo {
   archivo: string;
@@ -25,6 +29,12 @@ export interface ArchivoResguardo {
   fecha: Date;
   /** Resultado de la segunda copia (OneDrive / Google Drive), si está configurada */
   copiaExterna?: { carpeta: string; ok: boolean; error?: string } | null;
+  /** Huella SHA256 guardada junto al resguardo (archivo .sha256) */
+  huella?: string | null;
+  /** manual (desde el sistema), automatico (tarea programada) o pre-restauracion */
+  origen?: 'manual' | 'automatico' | 'pre-restauracion';
+  /** Resguardos viejos eliminados por la política de retención */
+  eliminadosPorRetencion?: number;
 }
 
 const TABLAS_AUDITORIA = [
@@ -39,6 +49,11 @@ const TABLAS_AUDITORIA = [
  * por ejemplo una carpeta de OneDrive o Google Drive que se sincroniza con la nube)
  * y MYSQL_BIN_DIR (carpeta bin de MySQL).
  * Las tablas de auditoría no se incluyen, para que restaurar no borre la trazabilidad.
+ *
+ * Verificación: cada resguardo se controla (no vacío y con la marca final de mysqldump)
+ * y se le calcula una huella SHA256 que se guarda en <archivo>.sha256. Antes de restaurar
+ * se vuelve a calcular y se compara: si el archivo se dañó o se modificó, no se restaura.
+ * Retención: BACKUP_RETENCION_DIAS (30 por defecto) borra los resguardos más viejos.
  */
 @Injectable()
 export class ResguardoService {
@@ -66,10 +81,91 @@ export class ResguardoService {
     try {
       await fs.mkdir(carpeta, { recursive: true });
       await fs.copyFile(origen, join(carpeta, archivo));
+      if (existsSync(`${origen}.sha256`))
+        await fs.copyFile(
+          `${origen}.sha256`,
+          join(carpeta, `${archivo}.sha256`),
+        );
       return { carpeta, ok: true };
     } catch (e) {
       return { carpeta, ok: false, error: (e as Error).message };
     }
+  }
+
+  private get diasRetencion(): number {
+    const n = Number(process.env.BACKUP_RETENCION_DIAS ?? 30);
+    return Number.isFinite(n) && n > 0 ? n : 30;
+  }
+
+  /** Huella SHA256 de un archivo (se lee por partes, sirve para archivos grandes) */
+  private huellaDe(ruta: string): Promise<string> {
+    return new Promise((ok, mal) => {
+      const hash = createHash('sha256');
+      createReadStream(ruta)
+        .on('data', (d) => hash.update(d))
+        .on('error', mal)
+        .on('end', () => ok(hash.digest('hex')));
+    });
+  }
+
+  /** Huella guardada en <archivo>.sha256 (formato de sha256sum: "huella  archivo") */
+  private async huellaGuardada(ruta: string): Promise<string | null> {
+    try {
+      const txt = await fs.readFile(`${ruta}.sha256`, 'utf8');
+      const h = txt.trim().split(/\s+/)[0]?.toLowerCase();
+      return /^[0-9a-f]{64}$/.test(h ?? '') ? h : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** Controla que el archivo no esté vacío y que el volcado haya terminado */
+  private async verificarCompleto(ruta: string): Promise<void> {
+    const st = await fs.stat(ruta);
+    if (st.size === 0) throw new Error('El resguardo quedó vacío');
+    const fh = await fs.open(ruta, 'r');
+    try {
+      const largo = Math.min(st.size, 512);
+      const buf = Buffer.alloc(largo);
+      await fh.read(buf, 0, largo, st.size - largo);
+      if (!buf.toString('utf8').includes(MARCA_FIN))
+        throw new Error(
+          'El resguardo está incompleto (falta la marca final de mysqldump)',
+        );
+    } finally {
+      await fh.close();
+    }
+  }
+
+  /** Borra de una carpeta los resguardos (y sus .sha256) más viejos que la retención */
+  private async limpiarCarpeta(carpeta: string): Promise<number> {
+    if (!existsSync(carpeta)) return 0;
+    const limite = Date.now() - this.diasRetencion * 24 * 60 * 60 * 1000;
+    let borrados = 0;
+    for (const archivo of await fs.readdir(carpeta)) {
+      if (!NOMBRE_VALIDO.test(archivo)) continue;
+      const ruta = join(carpeta, archivo);
+      const st = await fs.stat(ruta);
+      if (st.mtime.getTime() < limite) {
+        await fs.rm(ruta, { force: true });
+        await fs.rm(`${ruta}.sha256`, { force: true });
+        borrados++;
+      }
+    }
+    return borrados;
+  }
+
+  private async aplicarRetencion(): Promise<number> {
+    let total = await this.limpiarCarpeta(this.carpeta);
+    const externa = this.carpetaExterna;
+    if (externa) total += await this.limpiarCarpeta(externa).catch(() => 0);
+    return total;
+  }
+
+  private origenDe(archivo: string): ArchivoResguardo['origen'] {
+    if (archivo.includes('_pre-restauracion')) return 'pre-restauracion';
+    if (archivo.includes('_auto')) return 'automatico';
+    return 'manual';
   }
 
   private binario(nombre: 'mysqldump' | 'mysql'): string {
@@ -112,8 +208,15 @@ export class ResguardoService {
     );
     const datos = await Promise.all(
       archivos.map(async (archivo) => {
-        const st = await fs.stat(join(this.carpeta, archivo));
-        return { archivo, tamanioBytes: st.size, fecha: st.mtime };
+        const ruta = join(this.carpeta, archivo);
+        const st = await fs.stat(ruta);
+        return {
+          archivo,
+          tamanioBytes: st.size,
+          fecha: st.mtime,
+          huella: await this.huellaGuardada(ruta),
+          origen: this.origenDe(archivo),
+        };
       }),
     );
     return datos.sort((a, b) => b.fecha.getTime() - a.fecha.getTime());
@@ -163,24 +266,47 @@ export class ResguardoService {
     const destino = join(this.carpeta, archivo);
     try {
       await this.ejecutarDump(destino);
+      // Verificación: archivo completo + huella SHA256 guardada al lado
+      await this.verificarCompleto(destino);
+      const huella = await this.huellaDe(destino);
+      await fs.writeFile(`${destino}.sha256`, `${huella}  ${archivo}\n`);
       const st = await fs.stat(destino);
       const copiaExterna = await this.copiarExterno(destino, archivo);
+      const eliminadosPorRetencion = await this.aplicarRetencion();
       await this.auditoria.registrarResguardo({
         tipo: 'RESGUARDO',
         archivo,
         tamanioBytes: String(st.size),
         exitoso: true,
-        detalle: copiaExterna
-          ? copiaExterna.ok
-            ? `Copia externa en ${copiaExterna.carpeta}`
-            : `Sin copia externa: ${copiaExterna.error}`.slice(0, 1000)
-          : null,
+        detalle: [
+          `SHA256 ${huella}`,
+          copiaExterna
+            ? copiaExterna.ok
+              ? `Copia externa en ${copiaExterna.carpeta}`
+              : `Sin copia externa: ${copiaExterna.error}`
+            : null,
+          eliminadosPorRetencion
+            ? `Retención: ${eliminadosPorRetencion} resguardo(s) de más de ${this.diasRetencion} días eliminados`
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' | ')
+          .slice(0, 1000),
         usuarioId: usuario?.id ?? null,
         usuarioCorreo: usuario?.correo ?? null,
       });
-      return { archivo, tamanioBytes: st.size, fecha: st.mtime, copiaExterna };
+      return {
+        archivo,
+        tamanioBytes: st.size,
+        fecha: st.mtime,
+        copiaExterna,
+        huella,
+        origen: this.origenDe(archivo),
+        eliminadosPorRetencion,
+      };
     } catch (e) {
       await fs.rm(destino, { force: true });
+      await fs.rm(`${destino}.sha256`, { force: true });
       const detalle = (e as Error).message.slice(0, 1000);
       await this.auditoria.registrarResguardo({
         tipo: 'RESGUARDO',
@@ -200,8 +326,33 @@ export class ResguardoService {
   async restaurar(
     archivo: string,
     usuario?: UsuarioAuditoria,
-  ): Promise<{ message: string; resguardoPrevio: string }> {
+  ): Promise<{
+    message: string;
+    resguardoPrevio: string;
+    huellaVerificada: boolean;
+  }> {
     const ruta = this.rutaSegura(archivo);
+    // Verificación previa: el archivo tiene que estar completo y sin cambios
+    const guardada = await this.huellaGuardada(ruta);
+    try {
+      await this.verificarCompleto(ruta);
+      if (guardada && (await this.huellaDe(ruta)) !== guardada)
+        throw new Error(
+          'La huella SHA256 no coincide: el archivo se dañó o fue modificado',
+        );
+    } catch (e) {
+      const detalle = (e as Error).message;
+      await this.auditoria.registrarResguardo({
+        tipo: 'RESTAURACION',
+        archivo,
+        tamanioBytes: null,
+        exitoso: false,
+        detalle: `Verificación fallida: ${detalle}`,
+        usuarioId: usuario?.id ?? null,
+        usuarioCorreo: usuario?.correo ?? null,
+      });
+      throw new BadRequestException(`No se restauró. ${detalle}`);
+    }
     // Antes de pisar la base se guarda una copia del estado actual
     const previo = await this.resguardar(usuario, '_pre-restauracion');
     const { args, env, base } = this.conexion();
@@ -238,13 +389,14 @@ export class ResguardoService {
       archivo,
       tamanioBytes: null,
       exitoso: true,
-      detalle: `Copia previa: ${previo.archivo}`,
+      detalle: `${guardada ? 'Huella SHA256 verificada' : 'Sin huella (resguardo anterior a la verificación)'} | Copia previa: ${previo.archivo}`,
       usuarioId: usuario?.id ?? null,
       usuarioCorreo: usuario?.correo ?? null,
     });
     return {
       message: 'Base restaurada correctamente',
       resguardoPrevio: previo.archivo,
+      huellaVerificada: !!guardada,
     };
   }
 
